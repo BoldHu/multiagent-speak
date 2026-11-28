@@ -257,8 +257,8 @@ class DialecticGate:
         raw_cites = data.get("cited_evidence_ids", [])
         out = AdvocateOutput(
             slate_hash=slate.slate_hash,
-            advocate_score=_clamp01(data.get("advocate_score", 0.0)),
-            unmitigated_loss=str(data.get("unmitigated_loss", "")),
+            advocate_score=_clamp01(data.get("advocate_score", data.get("score", 0.0))),
+            unmitigated_loss=str(data.get("unmitigated_loss", data.get("rationale", ""))),
             recommended_skill=_normalize_skill(data.get("recommended_skill", "none")),
             minimum_effective_channel=_normalize_adv_channel(data.get("minimum_effective_channel", "THREAD_BRIEF")),  # type: ignore[arg-type]
             cited_evidence_ids=[str(x) for x in raw_cites] if isinstance(raw_cites, list) else [],
@@ -279,8 +279,8 @@ class DialecticGate:
         raw_cites = data.get("cited_evidence_ids", [])
         out = SkepticOutput(
             slate_hash=slate.slate_hash,
-            skeptic_score=_clamp01(data.get("skeptic_score", 0.0)),
-            disruption_risk=str(data.get("disruption_risk", "")),
+            skeptic_score=_clamp01(data.get("skeptic_score", data.get("score", 0.0))),
+            disruption_risk=str(data.get("disruption_risk", data.get("rationale", ""))),
             matched_veto_conditions=[str(x) for x in raw_vetos] if isinstance(raw_vetos, list) else [],
             max_acceptable_channel=_normalize_tier(data.get("max_acceptable_channel", "SILENT")),
             cited_evidence_ids=[str(x) for x in raw_cites] if isinstance(raw_cites, list) else [],
@@ -316,8 +316,8 @@ class DialecticGate:
         raw_cites = data.get("cited_evidence_ids", [])
         out = SkepticOutput(
             slate_hash=slate.slate_hash,
-            skeptic_score=_clamp01(data.get("skeptic_score", 0.0)),
-            disruption_risk=str(data.get("disruption_risk", "")),
+            skeptic_score=_clamp01(data.get("skeptic_score", data.get("score", 0.0))),
+            disruption_risk=str(data.get("disruption_risk", data.get("rationale", ""))),
             matched_veto_conditions=[str(x) for x in raw_vetos] if isinstance(raw_vetos, list) else [],
             max_acceptable_channel=_normalize_tier(data.get("max_acceptable_channel", "SILENT")),
             cited_evidence_ids=[str(x) for x in raw_cites] if isinstance(raw_cites, list) else [],

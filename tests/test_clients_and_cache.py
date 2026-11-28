@@ -237,6 +237,44 @@ def test_openai_strict_schema_sanitization_default_max_tokens_and_cache_compat(t
     )
     assert res2.from_cache is True
     assert fake_oai.chat.completions.calls == 1
+
+    # AutoDL reasoning model (DeepSeek-V4.1-Flash) gets 4096 cap, exact schema key hints on json_object downgrade,
+    # and auto-expands to 6144 tokens on truncated JSON retry!
+    from dial_skill.prompts.templates import ADVOCATE_JSON_SCHEMA
+
+    fake_adl = _FakeAsyncOpenAI(
+        [
+            '{"advocate_score": 0.85, "unmitigated_loss": "truncated mid-sentence',
+            '<think>reasoning...</think>{"advocate_score": 0.85, "unmitigated_loss": "Open factual question.", '
+            '"recommended_skill": "explain", "minimum_effective_channel": "THREAD_BRIEF", "cited_evidence_ids": ["m1"]}',
+        ]
+    )
+    adl_client = OpenAIClient(
+        api_key="adl-key",
+        cache=cache,
+        async_client=fake_adl,
+        base_url="https://www.autodl.art/api/v1",
+        provider_name="autodl",
+    )
+    res_adl = asyncio.run(
+        adl_client.complete_json(
+            model="DeepSeek-V4.1-Flash",
+            messages=[
+                {"role": "system", "content": "Evaluate as ADVOCATE."},
+                {"role": "user", "content": "SLATE"},
+            ],
+            json_schema=ADVOCATE_JSON_SCHEMA,
+            schema_name="dial_skill_advocate",
+            temperature=0.0,
+            seed=42,
+        )
+    )
+    assert res_adl.parsed_json is not None
+    assert res_adl.parsed_json["advocate_score"] == 0.85
+    assert fake_adl.chat.completions.calls == 2
+    assert fake_adl.chat.completions.last_kwargs["max_tokens"] == 6144
+    sys_sent = fake_adl.chat.completions.last_kwargs["messages"][0]["content"]
+    assert '"advocate_score"' in sys_sent and '"unmitigated_loss"' in sys_sent
     cache.close()
 
 

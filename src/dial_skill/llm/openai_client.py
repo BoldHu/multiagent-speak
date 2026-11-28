@@ -24,7 +24,7 @@ from tenacity import (
     AsyncRetrying,
     retry_if_exception,
     stop_after_attempt,
-    wait_exponential,
+    wait_random_exponential,
 )
 
 from dial_skill.config import ModelsConfig, load_models_config
@@ -134,6 +134,61 @@ def _uses_max_completion_tokens(model: str, provider_name: str) -> bool:
     return m.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
 
 
+def _default_json_max_tokens(model: str, provider_name: str) -> int:
+    """Return a safe output cap for JSON calls: generous (4096) for reasoning/AutoDL models, compact (1536) for GPT-4.*."""
+    m = model.lower()
+    if (
+        provider_name != "openai"
+        or _uses_max_completion_tokens(model, provider_name)
+        or any(tok in m for tok in ("deepseek", "glm", "qwen", "reason", "think", "r1"))
+    ):
+        return 4096
+    return 1536
+
+
+def _build_schema_keys_hint(response_format: dict[str, Any] | None) -> str:
+    """Summarize exact JSON schema keys for gateways that downgrade `json_schema` -> `json_object`."""
+    if not isinstance(response_format, dict) or response_format.get("type") != "json_schema":
+        return ""
+    js = response_format.get("json_schema")
+    if not isinstance(js, dict):
+        return ""
+    schema = js.get("schema")
+    if not isinstance(schema, dict):
+        return ""
+    props = schema.get("properties")
+    if not isinstance(props, dict) or not props:
+        return ""
+    required = list(schema.get("required") or props.keys())
+    parts: list[str] = []
+    for k in required:
+        spec = props.get(k) or {}
+        if isinstance(spec, dict) and "enum" in spec:
+            opts = "|".join(str(v) for v in spec["enum"])
+            parts.append(f'"{k}" ({opts})')
+        elif isinstance(spec, dict) and spec.get("type"):
+            parts.append(f'"{k}" ({spec["type"]})')
+        else:
+            parts.append(f'"{k}"')
+    return (
+        "\n\nSTRICT JSON FORMAT: Return ONLY a single valid JSON object with EXACT keys: "
+        + ", ".join(parts)
+        + ". Keep string fields concise (<= 2 sentences)."
+    )
+
+
+def _inject_system_hint(messages: list[dict[str, Any]], hint: str) -> list[dict[str, Any]]:
+    if not hint:
+        return messages
+    out = [dict(m) for m in messages]
+    for m in out:
+        if m.get("role") == "system" and isinstance(m.get("content"), str):
+            m["content"] = m["content"] + hint
+            return out
+    out.insert(0, {"role": "system", "content": hint.strip()})
+    return out
+
+
 _OPENAI_STRICT_UNSUPPORTED_SCHEMA_KEYS = frozenset(
     {
         "minimum",
@@ -193,7 +248,7 @@ class OpenAIClient:
         models_cfg: ModelsConfig | None = None,
         cache: SQLiteAPICache | None = None,
         async_client: Any | None = None,
-        max_retries: int = 5,
+        max_retries: int = 7,
         timeout_sec: float | None = None,
         base_url: str | None = None,
         provider_name: str = "openai",
@@ -324,23 +379,37 @@ class OpenAIClient:
                 self.usage.record(res)
                 return res
 
+        outgoing_rf = _prepare_outgoing_response_format(response_format, self.provider_name)
+        outgoing_messages = messages
+        if (
+            response_format is not None
+            and response_format.get("type") == "json_schema"
+            and outgoing_rf is not None
+            and outgoing_rf.get("type") == "json_object"
+        ):
+            outgoing_messages = _inject_system_hint(messages, _build_schema_keys_hint(response_format))
+
         kwargs: dict[str, Any] = {
             "model": model,
-            "messages": messages,
+            "messages": outgoing_messages,
             "temperature": temperature,
         }
         if seed is not None:
             kwargs["seed"] = seed
-        # Cap structured JSON calls at 1536 output tokens when caller leaves max_tokens=None
-        # (prevents 32k-token infinite whitespace/repetition loops on gpt-4.1 without changing cache_payload).
-        eff_max_tokens = max_tokens if max_tokens is not None else (1536 if response_format is not None else None)
+        # Cap structured JSON calls safely when caller leaves max_tokens=None
+        # (4096 for reasoning/AutoDL models so <think> never truncates JSON; 1536 for GPT-4.* to block 32k loops).
+        eff_max_tokens = (
+            max_tokens
+            if max_tokens is not None
+            else (_default_json_max_tokens(model, self.provider_name) if response_format is not None else None)
+        )
         if eff_max_tokens is not None:
             if _uses_max_completion_tokens(model, self.provider_name):
                 kwargs["max_completion_tokens"] = eff_max_tokens
             else:
                 kwargs["max_tokens"] = eff_max_tokens
-        if response_format is not None:
-            kwargs["response_format"] = _prepare_outgoing_response_format(response_format, self.provider_name)
+        if outgoing_rf is not None:
+            kwargs["response_format"] = outgoing_rf
         has_tool_history = any(
             isinstance(m, dict) and (m.get("role") == "tool" or m.get("tool_calls"))
             for m in messages
@@ -407,7 +476,7 @@ class OpenAIClient:
                     async for attempt in AsyncRetrying(
                         reraise=True,
                         stop=stop_after_attempt(self._max_retries),
-                        wait=wait_exponential(multiplier=1.0, min=1.0, max=20.0),
+                        wait=wait_random_exponential(multiplier=1.0, max=25.0),
                         retry=retry_if_exception(_is_retryable_error),
                     ):
                         with attempt:
@@ -443,21 +512,28 @@ class OpenAIClient:
             choice = response.choices[0]
             msg = choice.message
             content = msg.content or ""
-            # If gateway returned empty/truncated non-JSON for a JSON request, retry once with perturbed sampling
+            # If gateway returned empty/truncated non-JSON for a JSON request, retry up to twice with higher cap & perturbed sampling
             if response_format is not None:
-                try:
-                    parsed_json = _extract_json_object(content) if content else None
-                except ValueError:
-                    parsed_json = None
-                if parsed_json is None:
+                for retry_idx in range(2):
+                    try:
+                        parsed_json = _extract_json_object(content) if content else None
+                    except ValueError:
+                        parsed_json = None
+                    if parsed_json is not None:
+                        break
                     logger.warning(
-                        "Malformed/empty JSON from %s/%s; re-sending request once with perturbed sampling.",
+                        "Malformed/empty JSON from %s/%s (retry %d/2); re-sending with expanded token cap & perturbed sampling.",
                         self.provider_name,
                         model,
+                        retry_idx + 1,
                     )
                     retry_kw = dict(kwargs)
                     retry_kw.pop("seed", None)
                     retry_kw["temperature"] = max(0.3, float(retry_kw.get("temperature", 0.0) or 0.0))
+                    if "max_completion_tokens" in retry_kw:
+                        retry_kw["max_completion_tokens"] = max(6144, int(retry_kw["max_completion_tokens"]))
+                    elif "max_tokens" in retry_kw:
+                        retry_kw["max_tokens"] = max(6144, int(retry_kw["max_tokens"]))
                     response = await _invoke(retry_kw)
                     choice = response.choices[0]
                     msg = choice.message
