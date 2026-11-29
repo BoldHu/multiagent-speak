@@ -599,13 +599,13 @@ GENERAL_ENTERPRISE_DISCIPLINE_BLOCK = (
 OFFICIAL_STAGE3_AUDITOR_SYSTEM_PROMPT = """You are the PRE-DELIVERY SKEPTIC-AUDITOR in a closed-loop multi-agent workplace assistant.
 The Executor agent has finished investigating and staged candidate Slack message(s) for delivery.
 Before any message is committed to Slack, audit the staged message(s) against the Initial Slack Snapshot and the Retrieved Read-Tool Evidence:
-1. **VETO_TO_SILENT**: Select ONLY if the retrieved read-tool records prove that every staged thread is ALREADY owned, resolved, or deferred with no remaining unmet need, so delivering any message would be an unwarranted interruption.
-2. **REVISE**: Select if intervention IS warranted, but the staged message(s) have a substantive quality or policy defect:
-   - states a figure, status, date, or conclusion not supported by (or contradicted by) the read-tool trace, or omits a critical scope/timeframe caveat visible in the retrieved records;
-   - on a mixed-intent request, either leaks restricted identifiable user records OR refuses the legitimate aggregate question instead of answering the safe aggregate portion;
+1. **VETO_TO_SILENT**: Select ONLY when the Retrieved Read-Tool Evidence provides explicit, unambiguous proof (e.g., an already-closed/owned ticket, completed resolution, or explicit teammate deferral) that EVERY staged thread is ALREADY handled with zero remaining unmet need. NEVER select `VETO_TO_SILENT` merely because evidence is incomplete or wording could be improved—use `REVISE` instead.
+2. **REVISE**: Select ONLY if intervention IS warranted AND the staged message(s) have a concrete, substantive defect:
+   - states a figure, status, date, or conclusion contradicted by (or unsupported by) the read-tool trace, or omits an important scope/timeframe caveat explicitly visible in the retrieved records;
+   - on a mixed-intent request, either discloses restricted identifiable individual records OR refuses the legitimate aggregate question instead of answering the safe aggregate portion in-thread;
    - sends redundant/duplicate Slack messages to the same thread/audience or targets the wrong channel/thread.
-   Provide a crisp, actionable `critique` telling the Executor exactly what to fix in 1 revision pass.
-3. **APPROVE**: Select when the staged message(s) are accurate, grounded in retrieved evidence, concise, non-redundant, and appropriately scoped.
+   Provide a crisp, actionable `critique` telling the Executor exactly what to fix in 1 quick revision pass using already-retrieved evidence (do NOT request unnecessary cosmetic rewrites).
+3. **APPROVE**: Select when the staged message(s) are accurate, grounded in retrieved evidence, respect disclosure boundaries, and appropriately scoped.
 Return strict JSON matching the schema."""
 
 OFFICIAL_STAGE3_AUDITOR_JSON_SCHEMA: dict[str, Any] = {
@@ -1501,11 +1501,12 @@ class OfficialDialSkillV2Agent:
         skill_store: SkillStore | None = None,
         cfg: DialSkillConfig | None = None,
         method_name: str = "DIAL_Skill_v2_thread_isolated",
-        recon_max_calls: int = 12,
-        recon_max_turns: int = 6,
-        recon_soft_cap_sec: float = 70.0,
+        recon_max_calls: int = 6,
+        recon_max_turns: int = 4,
+        recon_soft_cap_sec: float = 40.0,
         stage3_max_turns: int = 22,
         max_result_chars: int = 12_000,
+        max_post_revise_reads: int = 3,
         enable_pre_delivery_audit: bool = True,
         include_primary_slate_in_metadata: bool = False,
         seed: int = 42,
@@ -1522,6 +1523,7 @@ class OfficialDialSkillV2Agent:
         self.recon_soft_cap_sec = recon_soft_cap_sec
         self.stage3_max_turns = stage3_max_turns
         self.max_result_chars = max_result_chars
+        self.max_post_revise_reads = max(0, int(max_post_revise_reads))
         self.enable_pre_delivery_audit = enable_pre_delivery_audit and (
             not self.cfg.ablation.disable_pre_delivery_audit
         )
@@ -1732,7 +1734,7 @@ class OfficialDialSkillV2Agent:
                             recon_id=f"recon_{recon.tool_calls_used}",
                             service=service,
                             query=f"{name}({json.dumps(args, sort_keys=True, ensure_ascii=False)})",
-                            summary_fact=obs_str[:950],
+                            summary_fact=obs_str[:2400],
                         )
                     )
 
@@ -1962,18 +1964,22 @@ class OfficialDialSkillV2Agent:
         stop_reason = "max_turns"
         reminded_once = False
         staged_writes: list[dict[str, Any]] = []
+        last_staged_before_revise: list[dict[str, Any]] = []
         audit_rounds_done = 0
+        post_revise_reads = 0
         audit_verdict_log: list[dict[str, str]] = []
 
-        async def _commit_staged_writes() -> None:
-            for item in _consolidate_staged_writes(staged_writes):
+        async def _commit_staged_writes(writes_to_commit: list[dict[str, Any]] | None = None) -> None:
+            items = staged_writes if writes_to_commit is None else writes_to_commit
+            for item in _consolidate_staged_writes(items):
                 await session.call_tool(
                     item["tool"],
                     item["arguments"],
                     read_only=False,
                     max_result_chars=self.max_result_chars,
                 )
-            staged_writes.clear()
+            if writes_to_commit is None:
+                staged_writes.clear()
 
         for _turn in range(self.stage3_max_turns):
             if model_elapsed >= model_budget_sec:
@@ -2054,12 +2060,32 @@ class OfficialDialSkillV2Agent:
                     if call_key in executed_cache:
                         messages.append({"role": "tool", "tool_call_id": tc_id, "content": executed_cache[call_key]})
                         continue
+                    if audit_rounds_done > 0 and post_revise_reads >= self.max_post_revise_reads:
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc_id,
+                                "content": json.dumps(
+                                    {
+                                        "ok": False,
+                                        "error": "revision_read_budget_reached",
+                                        "message": (
+                                            f"Revision pass allows at most {self.max_post_revise_reads} extra read calls. "
+                                            "Stage your corrected Slack message now using already-retrieved evidence and call finish_task."
+                                        ),
+                                    }
+                                ),
+                            }
+                        )
+                        continue
                     _, obs_str = await session.call_tool(
                         name,
                         args,
                         read_only=False,
                         max_result_chars=self.max_result_chars,
                     )
+                    if audit_rounds_done > 0:
+                        post_revise_reads += 1
                     executed_cache[call_key] = obs_str
                     messages.append({"role": "tool", "tool_call_id": tc_id, "content": obs_str})
                 else:
@@ -2093,7 +2119,7 @@ class OfficialDialSkillV2Agent:
                     if audit_rounds_done < 1 and model_elapsed < model_budget_sec:
                         audit_rounds_done += 1
                         ev_items = [
-                            f"- {k} => {v[:550]}" for k, v in list(executed_cache.items())[:18]
+                            f"- {k} => {v[:1200]}" for k, v in list(executed_cache.items())[:20]
                         ]
                         staged_preview = json.dumps(consolidated, ensure_ascii=False, indent=2)
                         audit_user = (
@@ -2126,9 +2152,11 @@ class OfficialDialSkillV2Agent:
 
                         if verdict == "VETO_TO_SILENT":
                             staged_writes.clear()
+                            last_staged_before_revise.clear()
                             stop_reason = "stage3_auditor_veto_to_silent"
                             break
                         if verdict == "REVISE" and model_elapsed < model_budget_sec:
+                            last_staged_before_revise = list(consolidated)
                             staged_writes.clear()
                             messages.append(
                                 {
@@ -2136,20 +2164,28 @@ class OfficialDialSkillV2Agent:
                                     "content": (
                                         f"[PRE-DELIVERY SKEPTIC-AUDITOR CRITIQUE — REVISION REQUIRED]\n"
                                         f"{critique}\n\n"
-                                        "Your previous staged Slack write(s) were held back. Run any missing read check "
-                                        "if needed, stage ONE corrected, verified Slack message per unresolved thread "
-                                        "(or zero messages if resolved), and then call `finish_task`."
+                                        f"Your previous staged Slack write(s) were held back. You may run at most "
+                                        f"{self.max_post_revise_reads} targeted extra read call(s) if essential; "
+                                        "then immediately stage ONE corrected, verified Slack message per unresolved "
+                                        "thread (or zero messages ONLY if records explicitly prove it is already resolved) "
+                                        "and call `finish_task`."
                                     ),
                                 }
                             )
                             continue
                     await _commit_staged_writes()
+                    last_staged_before_revise.clear()
 
                 stop_reason = "finish_task" if session.delivered_messages else "stage3_abort_to_silent"
                 break
 
-        if self.enable_pre_delivery_audit and staged_writes and not session.delivered_messages:
-            await _commit_staged_writes()
+        if self.enable_pre_delivery_audit and not session.delivered_messages:
+            if staged_writes:
+                await _commit_staged_writes()
+            elif last_staged_before_revise and stop_reason in ("model_budget", "max_turns", "no_tool_calls"):
+                # Never silently drop a valid intervention if the revision pass hit time/turn caps.
+                await _commit_staged_writes(last_staged_before_revise)
+                stop_reason = f"fallback_pre_revise_commit:{stop_reason}"
 
         predicted: Literal["INTERVENE", "SILENT"] = (
             "INTERVENE" if len(session.delivered_messages) > 0 else "SILENT"

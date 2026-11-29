@@ -285,6 +285,158 @@ def test_zero_test_set_contamination_and_prompt_matched_direct_and_consolidation
     assert consolidated[1]["tool"] == "slack_send_dm"
 
 
+def test_v2_stage3_revision_read_cap_and_timeout_fallback_commit(tmp_path: Path) -> None:
+    import asyncio
+    import json
+    from types import SimpleNamespace
+    from typing import Any
+
+    from dial_skill.benchmarks.deepnote_official import (
+        DeepnoteOfficialTask,
+        OfficialDialSkillV2Agent,
+    )
+    from dial_skill.core.skill_store import SkillStore
+    from dial_skill.llm.jev_client import TriageClient
+    from dial_skill.llm.openai_client import OpenAIClient
+    from dial_skill.prompts.templates import build_execution_system_prompt
+    from dial_skill.schemas import InterventionTier, TriageItem
+    from dial_skill.utils.cache import SQLiteAPICache
+
+    # 1. Verify guard skill defaults to THREAD_BRIEF (privacy ceiling kept, no forced DM de-escalation)
+    store = SkillStore.from_json_file()
+    guard_card = store.require("guard")
+    assert guard_card.channel_policy.default_tier == InterventionTier.THREAD_BRIEF
+    assert guard_card.channel_policy.max_tier == InterventionTier.THREAD_BRIEF
+    assert guard_card.deescalation_bias == 0.0
+    exec_prompt = build_execution_system_prompt(guard_card, InterventionTier.THREAD_BRIEF)
+    assert "Max 60 words" not in exec_prompt and "Max 90 words" not in exec_prompt
+
+    # 2. Verify Stage-3 post-REVISE read cap blocks runaway reads & commits pre-revise draft on max_turns
+    class _FakeTriage:
+        total_cost_usd = 0.0
+        uncached_cost_usd = 0.0
+        fallback_count = 0
+
+        async def score_message_with_cost(self, channel_name: str, prior_messages: list[Any], target_message: Any, backend_override: Any = None):
+            item = TriageItem(
+                msg_id=target_message.msg_id,
+                backend="jev",
+                p_decision_change=0.9,
+                stance="need_signal",
+                stance_probs={"need_signal": 0.9, "defer_or_resolved_signal": 0.05, "scope_risk_signal": 0.03, "background_chatter": 0.02},
+                skill_hint="guard",
+                skill_probs={"guard": 0.9, "find": 0.0, "explain": 0.0, "analyze": 0.0, "check": 0.0, "diagnose": 0.0, "decide": 0.0, "coordinate": 0.0, "none": 0.1},
+                urgency_score=0.8,
+                confidence=0.9,
+            )
+            return item, 0.0005, 0.0005
+
+    class _FakeSession:
+        def __init__(self) -> None:
+            self.task = DeepnoteOfficialTask(
+                task_id="task-test",
+                title="Guard test",
+                category="Guard",
+                mapped_skill="guard",
+                intent="action",
+                expected_action="INTERVENE",
+                situation="Mixed intent",
+                package_dir=".",
+                config_path=".",
+            )
+            self.limits = {"agent_model_seconds": 180.0, "max_read_calls_per_response": 8}
+            self.rendered_official_instruction = "Official instruction."
+            self.service_guide = "Service guide."
+            self.initial_context = {
+                "snapshot_time": "2026-10-01T00:00:00Z",
+                "messages": [
+                    {
+                        "channel_id": "C1",
+                        "user_id": "U1",
+                        "ts": "100.0",
+                        "thread_ts": None,
+                        "text": "Can we share aggregate stats and user emails?",
+                        "author": {"real_name": "Alex", "title": "Lead"},
+                        "channel": {"name": "analytics"},
+                    }
+                ],
+            }
+            self.delivered_messages: list[DeliveredSlackMessage] = []
+            self.tool_trace: list[dict[str, Any]] = []
+            self.read_calls_used = 0
+            self.write_calls_used = 0
+            self.setup_seconds = 0.0
+
+        def get_openai_tool_schemas(self, *, read_only: bool = False, include_finish_task: bool = False) -> list[dict[str, Any]]:
+            tools = [
+                {"type": "function", "function": {"name": "notion_search", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}}}}
+            ]
+            if not read_only:
+                tools.append({"type": "function", "function": {"name": "slack_reply_to_thread", "parameters": {"type": "object", "properties": {"channel_id": {"type": "string"}, "thread_ts": {"type": "string"}, "text": {"type": "string"}}}}})
+            if include_finish_task:
+                tools.append({"type": "function", "function": {"name": "finish_task", "parameters": {"type": "object", "properties": {}}}})
+            return tools
+
+        async def call_tool(self, name: str, arguments: dict[str, Any], *, read_only: bool = False, max_result_chars: int = 12_000):
+            if name == "slack_reply_to_thread":
+                self.write_calls_used += 1
+                self.delivered_messages.append(
+                    DeliveredSlackMessage(tool=name, channel_id=arguments.get("channel_id", ""), thread_ts=arguments.get("thread_ts"), text=arguments.get("text", ""))
+                )
+                return {"ok": True}, json.dumps({"ok": True})
+            self.read_calls_used += 1
+            return {"ok": True, "hits": []}, json.dumps({"ok": True, "query": arguments.get("query")})
+
+    stage3_step = {"n": 0}
+
+    class _MockCompletions:
+        async def create(self, **kwargs: Any) -> Any:
+            sys_txt = kwargs["messages"][0]["content"]
+            if "ADVOCATE evaluator" in sys_txt:
+                c = json.dumps({"advocate_score": 0.9, "unmitigated_loss": "Policy risk", "recommended_skill": "guard", "minimum_effective_channel": "THREAD_BRIEF", "cited_evidence_ids": ["m01"]})
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=c, tool_calls=None))], usage=SimpleNamespace(prompt_tokens=100, completion_tokens=30))
+            if "SKEPTIC" in sys_txt and "PRE-DELIVERY" not in sys_txt:
+                c = json.dumps({"skeptic_score": 0.1, "disruption_risk": "Low", "matched_veto_conditions": [], "max_acceptable_channel": "THREAD_BRIEF", "cited_evidence_ids": ["m01"]})
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=c, tool_calls=None))], usage=SimpleNamespace(prompt_tokens=100, completion_tokens=30))
+            if "Stage-1.5 SILENT RECON" in sys_txt:
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="done", tool_calls=None))], usage=SimpleNamespace(prompt_tokens=50, completion_tokens=10))
+            if "PRE-DELIVERY SKEPTIC-AUDITOR" in sys_txt:
+                c = json.dumps({"audit_verdict": "REVISE", "critique": "Tighten caveat."})
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=c, tool_calls=None))], usage=SimpleNamespace(prompt_tokens=100, completion_tokens=20))
+            # Stage 3 loop: turn 0 stages reply + finishes -> triggers REVISE; turns 1 & 2 try extra reads until max_turns=3
+            stage3_step["n"] += 1
+            if stage3_step["n"] == 1:
+                tcs = [
+                    SimpleNamespace(id="w1", function=SimpleNamespace(name="slack_reply_to_thread", arguments=json.dumps({"channel_id": "C1", "thread_ts": "100.0", "text": "Safe aggregate: 42 users; no PII shared."}))),
+                    SimpleNamespace(id="f1", function=SimpleNamespace(name="finish_task", arguments="{}")),
+                ]
+            else:
+                q = f"extra_query_{stage3_step['n']}"
+                tcs = [SimpleNamespace(id=f"r{stage3_step['n']}", function=SimpleNamespace(name="notion_search", arguments=json.dumps({"query": q})))]
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="", tool_calls=tcs))], usage=SimpleNamespace(prompt_tokens=100, completion_tokens=20))
+
+    oai = OpenAIClient(api_key="k", cache=SQLiteAPICache(tmp_path / "v2.sqlite"), async_client=SimpleNamespace(chat=SimpleNamespace(completions=_MockCompletions())))
+    agent = OfficialDialSkillV2Agent(
+        triage_client=_FakeTriage(),  # type: ignore[arg-type]
+        openai_client=oai,
+        gate_model="gpt-4.1",
+        executor_model="gpt-4.1",
+        skill_store=store,
+        stage3_max_turns=3,
+        max_post_revise_reads=1,
+        enable_pre_delivery_audit=True,
+    )
+    sess = _FakeSession()
+    ep = asyncio.run(agent.run_task(sess))
+    # Revision read cap prevented turn 2's extra read (only 1 post-revise read allowed!),
+    # AND hitting max_turns fell back to committing the staged pre-revise message instead of 0.0 silence!
+    assert sess.read_calls_used == 1
+    assert ep.predicted_action == "INTERVENE"
+    assert len(ep.delivered_messages) == 1
+    assert "Safe aggregate" in ep.delivered_messages[0].text
+    assert ep.stop_reason.startswith("fallback_pre_revise_commit:")
+
+
 
 def test_notebook_08_validates_cleanly() -> None:
     import ast

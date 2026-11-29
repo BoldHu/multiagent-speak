@@ -188,18 +188,18 @@
         "Hypothetical policy discussion with no imminent risky action."
       ],
       "channel_policy": {
-        "default_tier": "DM_NUDGE",
+        "default_tier": "THREAD_BRIEF",
         "max_tier": "THREAD_BRIEF",
-        "deescalation_rule": "DEFAULT TO DM_NUDGE to avoid public shaming or amplifying sensitive data; use THREAD_BRIEF only if urgent group-wide stop is needed."
+        "deescalation_rule": "Use THREAD_BRIEF to answer safe aggregate questions and state policy boundaries in-thread; use DM_NUDGE only when a private 1-on-1 heads-up is needed without a group-facing answer."
       },
       "investigation_plan": [
         "Locate exact security, privacy, or access-control policy in Notion.",
         "Verify user role, customer tier, or contract clause in HubSpot, Stripe, or Slack policy announcements."
       ],
       "max_tool_calls": 5,
-      "response_contract": "Flag the specific policy clause neutrally, state the safe compliant alternative, and never repeat raw sensitive secrets.",
+      "response_contract": "Answer any safe aggregate portion neutrally with verified figures, state the exact policy boundary and authorized next step, and never disclose restricted personal data or raw secrets.",
       "margin_offset": 0.0,
-      "deescalation_bias": 0.35
+      "deescalation_bias": 0.0
     }
   }
 }
