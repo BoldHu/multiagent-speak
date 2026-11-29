@@ -272,7 +272,7 @@ def test_openai_strict_schema_sanitization_default_max_tokens_and_cache_compat(t
     assert res_adl.parsed_json is not None
     assert res_adl.parsed_json["advocate_score"] == 0.85
     assert fake_adl.chat.completions.calls == 2
-    assert fake_adl.chat.completions.last_kwargs["max_tokens"] == 6144
+    assert "max_tokens" not in fake_adl.chat.completions.last_kwargs
     sys_sent = fake_adl.chat.completions.last_kwargs["messages"][0]["content"]
     assert '"advocate_score"' in sys_sent and '"unmitigated_loss"' in sys_sent
     cache.close()

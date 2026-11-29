@@ -134,15 +134,15 @@ def _uses_max_completion_tokens(model: str, provider_name: str) -> bool:
     return m.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
 
 
-def _default_json_max_tokens(model: str, provider_name: str) -> int:
-    """Return a safe output cap for JSON calls: generous (4096) for reasoning/AutoDL models, compact (1536) for GPT-4.*."""
+def _default_json_max_tokens(model: str, provider_name: str) -> int | None:
+    """Return a safe output cap for JSON calls: None (provider default) for AutoDL/reasoning models, 1536 for GPT-4.*."""
     m = model.lower()
     if (
         provider_name != "openai"
         or _uses_max_completion_tokens(model, provider_name)
         or any(tok in m for tok in ("deepseek", "glm", "qwen", "reason", "think", "r1"))
     ):
-        return 4096
+        return None
     return 1536
 
 
@@ -522,18 +522,23 @@ class OpenAIClient:
                     if parsed_json is not None:
                         break
                     logger.warning(
-                        "Malformed/empty JSON from %s/%s (retry %d/2); re-sending with expanded token cap & perturbed sampling.",
+                        "Malformed/empty JSON from %s/%s (retry %d/2, finish_reason=%s, len=%d); re-sending with perturbed sampling.",
                         self.provider_name,
                         model,
                         retry_idx + 1,
+                        getattr(choice, "finish_reason", None),
+                        len(content),
                     )
                     retry_kw = dict(kwargs)
                     retry_kw.pop("seed", None)
                     retry_kw["temperature"] = max(0.3, float(retry_kw.get("temperature", 0.0) or 0.0))
-                    if "max_completion_tokens" in retry_kw:
-                        retry_kw["max_completion_tokens"] = max(6144, int(retry_kw["max_completion_tokens"]))
+                    if self.provider_name != "openai":
+                        retry_kw.pop("max_tokens", None)
+                        retry_kw.pop("max_completion_tokens", None)
+                    elif "max_completion_tokens" in retry_kw:
+                        retry_kw["max_completion_tokens"] = max(4096, int(retry_kw["max_completion_tokens"]))
                     elif "max_tokens" in retry_kw:
-                        retry_kw["max_tokens"] = max(6144, int(retry_kw["max_tokens"]))
+                        retry_kw["max_tokens"] = max(4096, int(retry_kw["max_tokens"]))
                     response = await _invoke(retry_kw)
                     choice = response.choices[0]
                     msg = choice.message
