@@ -2554,7 +2554,12 @@ class DeepnoteOfficialJudge:
                 delivered_count=len(episode.delivered_messages),
                 raw_payload=dict(res.parsed_json or {}),
             )
-            checked["judge_model"] = j_model
+            actual_j_model = (
+                j_client.resolve_model(j_model)
+                if hasattr(j_client, "resolve_model")
+                else j_model
+            )
+            checked["judge_model"] = actual_j_model
             pass_results.append(checked)
 
         def _mean_key(key: str) -> float:
@@ -2564,11 +2569,21 @@ class DeepnoteOfficialJudge:
         merged_mistakes = sorted(
             {m for p in pass_results for m in p.get("triggered_important_mistakes", [])}
         )
-        judge_tag = (
-            f"cross_family:{self.judge_model}+{self.secondary_judge_model}"
-            if self.secondary_judge_model
-            else f"dual{self.num_passes}:{self.judge_model}"
+        primary_actual = (
+            self.openai_client.resolve_model(self.judge_model)
+            if hasattr(self.openai_client, "resolve_model")
+            else self.judge_model
         )
+        if self.secondary_judge_model:
+            sec_client = self.secondary_openai_client or self.openai_client
+            secondary_actual = (
+                sec_client.resolve_model(self.secondary_judge_model)
+                if hasattr(sec_client, "resolve_model")
+                else self.secondary_judge_model
+            )
+            judge_tag = f"cross_family:{primary_actual}+{secondary_actual}"
+        else:
+            judge_tag = f"dual{self.num_passes}:{primary_actual}"
         return DeepnoteRubricJudgment(
             task_id=task.task_id,
             method=episode.method,

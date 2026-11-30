@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import subprocess
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Hashable, Sequence
 
 from pydantic import BaseModel
 
@@ -100,3 +102,91 @@ def save_run_metadata(
         os.fsync(f.fileno())
     os.replace(tmp_path, out_path)
     return out_path
+
+
+def stamp_provenance(
+    record: dict[str, Any],
+    *,
+    api_mode: str,
+    api_source: str,
+    requested_model: str,
+    actual_model: str,
+    judge_model: str | None = None,
+    run_tag: str | None = None,
+) -> dict[str, Any]:
+    """Attach explicit official-vs-relay provenance metadata so provisional relay runs can be audited and replaced."""
+    out = dict(record)
+    is_relay = api_mode.lower() != "official"
+    out["api_mode"] = api_mode
+    out["api_source"] = api_source
+    out["provisional_relay"] = is_relay
+    out["requested_model"] = requested_model
+    out["actual_model"] = actual_model
+    if judge_model is not None:
+        out["actual_judge_model"] = judge_model
+    if run_tag is not None:
+        out["run_tag"] = run_tag
+    out["recorded_utc"] = datetime.now(timezone.utc).isoformat()
+    return out
+
+
+def load_layered_jsonl(
+    layers: Sequence[tuple[str, str | Path]],
+    key_fn: Callable[[dict[str, Any]], Hashable],
+) -> tuple[dict[Hashable, dict[str, Any]], dict[str, dict[Hashable, dict[str, Any]]], dict[Hashable, str]]:
+    """Load priority-ordered JSONL layers where LATER layers override EARLIER layers for the same key.
+
+    Example (NB12 official replacement):
+      layers = [("relay_provisional", RELAY_PATH), ("official", OFFICIAL_PATH)]
+      -> Official always wins over relay; relay fills gaps while official credits are exhausted.
+      -> Re-running in official mode checks `layer_records["official"]`, runs ONLY missing/relay-only items,
+         writes to OFFICIAL_PATH, and automatically supersedes relay rows in the merged view!
+
+    Example (NB11 post-fix refresh with official replacement):
+      layers = [
+          ("official_pre_fix", LEGACY_PATH),
+          ("relay_post_fix", POSTFIX_RELAY_PATH),
+          ("official_post_fix", POSTFIX_OFFICIAL_PATH),
+      ]
+      -> Untouched baselines come from `official_pre_fix`; post-fix relay overrides pre-fix DIAL_Collab;
+         post-fix official automatically overrides post-fix relay once official credits refresh!
+    """
+    merged: dict[Hashable, dict[str, Any]] = {}
+    per_layer: dict[str, dict[Hashable, dict[str, Any]]] = {}
+    source_by_key: dict[Hashable, str] = {}
+
+    for layer_name, path in layers:
+        layer_idx: dict[Hashable, dict[str, Any]] = {}
+        for row in load_jsonl(path, ignore_corrupt_tail=True):
+            key = key_fn(row)
+            layer_idx[key] = row
+            merged[key] = row
+            source_by_key[key] = layer_name
+        per_layer[layer_name] = layer_idx
+
+    return merged, per_layer, source_by_key
+
+
+def summarize_layer_provenance(source_by_key: dict[Hashable, str]) -> dict[str, int]:
+    """Count how many active merged records come from each provenance layer."""
+    counts = Counter(source_by_key.values())
+    return {k: int(counts[k]) for k in sorted(counts)}
+
+
+def archive_superseded_relay_files(
+    relay_paths: Sequence[str | Path],
+    archive_dir: str | Path,
+) -> list[Path]:
+    """Non-destructively move superseded provisional relay files into an archive folder once replaced by official runs."""
+    archived: list[Path] = []
+    dest_dir = Path(archive_dir)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    for raw_p in relay_paths:
+        src = Path(raw_p)
+        if not src.is_file():
+            continue
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dst = dest_dir / f"{src.stem}__{stamp}{src.suffix}"
+        shutil.move(str(src), str(dst))
+        archived.append(dst)
+    return archived

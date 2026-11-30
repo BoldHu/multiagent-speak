@@ -127,8 +127,14 @@ def _extract_json_object(text: str) -> dict[str, Any]:
     raise ValueError(f"Could not parse JSON object from model response: {text[:200]!r}")
 
 
+def _is_openai_api_provider(provider_name: str) -> bool:
+    """Return True for official OpenAI and OpenAI-native relays (e.g. 'openai', 'openai_relay')."""
+    p = (provider_name or "").lower()
+    return p == "openai" or p.startswith("openai_")
+
+
 def _uses_max_completion_tokens(model: str, provider_name: str) -> bool:
-    if provider_name != "openai":
+    if not _is_openai_api_provider(provider_name):
         return False
     m = model.lower()
     return m.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
@@ -138,7 +144,7 @@ def _default_json_max_tokens(model: str, provider_name: str) -> int | None:
     """Return a safe output cap for JSON calls: None (provider default) for AutoDL/reasoning models, 1536 for GPT-4.*."""
     m = model.lower()
     if (
-        provider_name != "openai"
+        not _is_openai_api_provider(provider_name)
         or _uses_max_completion_tokens(model, provider_name)
         or any(tok in m for tok in ("deepseek", "glm", "qwen", "reason", "think", "r1"))
     ):
@@ -224,9 +230,9 @@ def _prepare_outgoing_response_format(
 ) -> dict[str, Any] | None:
     if response_format is None:
         return None
-    if provider_name != "openai" and response_format.get("type") == "json_schema":
+    if not _is_openai_api_provider(provider_name) and response_format.get("type") == "json_schema":
         return {"type": "json_object"}
-    if provider_name == "openai" and response_format.get("type") == "json_schema":
+    if _is_openai_api_provider(provider_name) and response_format.get("type") == "json_schema":
         js = response_format.get("json_schema")
         if isinstance(js, dict) and "schema" in js:
             return {
@@ -253,6 +259,7 @@ class OpenAIClient:
         base_url: str | None = None,
         provider_name: str = "openai",
         fallback_api_keys: Sequence[str] | None = None,
+        model_aliases: dict[str, str] | None = None,
     ) -> None:
         self.models_cfg = models_cfg or load_models_config()
         self.cache = cache if cache is not None else SQLiteAPICache()
@@ -263,6 +270,9 @@ class OpenAIClient:
         self._timeout_sec = timeout_sec
         self._base_url = base_url
         self.provider_name = provider_name
+        self.model_aliases: dict[str, str] = {
+            str(k): str(v) for k, v in (model_aliases or {}).items() if str(k).strip() and str(v).strip()
+        }
         if fallback_api_keys is not None:
             raw_fallbacks = list(fallback_api_keys)
         elif api_key is None and provider_name == "openai" and async_client is None:
@@ -274,6 +284,10 @@ class OpenAIClient:
         ]
         self._semaphore = asyncio.Semaphore(max(1, self.models_cfg.openai.max_concurrency))
         self.usage = UsageTracker()
+
+    def resolve_model(self, model: str) -> str:
+        """Resolve logical model ID through optional `model_aliases` (used for provisional relay substitutions)."""
+        return self.model_aliases.get(model, model)
 
     def _rotate_api_key(self) -> bool:
         """Switch to the next backup API key on permanent quota exhaustion; returns True if rotated."""
@@ -343,6 +357,7 @@ class OpenAIClient:
         tool_choice: Any | None,
         use_cache: bool,
     ) -> LLMCallResult:
+        wire_model = self.resolve_model(model)
         cache_payload = {
             "messages": messages,
             "response_format": response_format,
@@ -355,7 +370,7 @@ class OpenAIClient:
         if use_cache:
             cached = self.cache.get(
                 provider=self.provider_name,
-                model=model,
+                model=wire_model,
                 prompt_hash=prompt_hash,
                 temperature=temperature,
                 seed=seed,
@@ -363,12 +378,12 @@ class OpenAIClient:
             if cached is not None:
                 c_ptok = int(cached.get("prompt_tokens", 0))
                 c_ctok = int(cached.get("completion_tokens", 0))
-                est_uncached = self.estimate_cost_usd(model, c_ptok, c_ctok)
+                est_uncached = self.estimate_cost_usd(wire_model, c_ptok, c_ctok)
                 res = LLMCallResult(
                     content=cached.get("content", ""),
                     parsed_json=cached.get("parsed_json"),
                     tool_calls=cached.get("tool_calls", []),
-                    model=model,
+                    model=wire_model,
                     prompt_tokens=c_ptok,
                     completion_tokens=c_ctok,
                     cost_usd=0.0,
@@ -390,21 +405,21 @@ class OpenAIClient:
             outgoing_messages = _inject_system_hint(messages, _build_schema_keys_hint(response_format))
 
         kwargs: dict[str, Any] = {
-            "model": model,
+            "model": wire_model,
             "messages": outgoing_messages,
             "temperature": temperature,
         }
         if seed is not None:
             kwargs["seed"] = seed
         # Cap structured JSON calls safely when caller leaves max_tokens=None
-        # (4096 for reasoning/AutoDL models so <think> never truncates JSON; 1536 for GPT-4.* to block 32k loops).
+        # (None for reasoning/AutoDL models so <think> never truncates JSON; 1536 for GPT-4.* to block 32k loops).
         eff_max_tokens = (
             max_tokens
             if max_tokens is not None
-            else (_default_json_max_tokens(model, self.provider_name) if response_format is not None else None)
+            else (_default_json_max_tokens(wire_model, self.provider_name) if response_format is not None else None)
         )
         if eff_max_tokens is not None:
-            if _uses_max_completion_tokens(model, self.provider_name):
+            if _uses_max_completion_tokens(wire_model, self.provider_name):
                 kwargs["max_completion_tokens"] = eff_max_tokens
             else:
                 kwargs["max_tokens"] = eff_max_tokens
@@ -416,7 +431,11 @@ class OpenAIClient:
         )
         if tools is not None:
             kwargs["tools"] = tools
-        if (tools is not None or has_tool_history) and self.provider_name == "openai" and model.lower().startswith(("gpt-5.6", "gpt-6")):
+        if (
+            (tools is not None or has_tool_history)
+            and _is_openai_api_provider(self.provider_name)
+            and wire_model.lower().startswith(("gpt-5.6", "gpt-6"))
+        ):
             # GPT-5.6+ rejects function tools / tool histories on /v1/chat/completions unless reasoning_effort='none'
             kwargs["reasoning_effort"] = "none"
         if tool_choice is not None:
@@ -494,7 +513,7 @@ class OpenAIClient:
                                     logger.warning(
                                         "Transient error on %s/%s (attempt %d/%d): %s: %s",
                                         self.provider_name,
-                                        model,
+                                        wire_model,
                                         attempt_num,
                                         self._max_retries,
                                         type(exc).__name__,
@@ -524,7 +543,7 @@ class OpenAIClient:
                     logger.warning(
                         "Malformed/empty JSON from %s/%s (retry %d/2, finish_reason=%s, len=%d); re-sending with perturbed sampling.",
                         self.provider_name,
-                        model,
+                        wire_model,
                         retry_idx + 1,
                         getattr(choice, "finish_reason", None),
                         len(content),
@@ -532,7 +551,7 @@ class OpenAIClient:
                     retry_kw = dict(kwargs)
                     retry_kw.pop("seed", None)
                     retry_kw["temperature"] = max(0.3, float(retry_kw.get("temperature", 0.0) or 0.0))
-                    if self.provider_name != "openai":
+                    if not _is_openai_api_provider(self.provider_name):
                         retry_kw.pop("max_tokens", None)
                         retry_kw.pop("max_completion_tokens", None)
                     elif "max_completion_tokens" in retry_kw:
@@ -563,7 +582,7 @@ class OpenAIClient:
         usage_obj = getattr(response, "usage", None)
         p_tok = int(getattr(usage_obj, "prompt_tokens", 0) or 0)
         c_tok = int(getattr(usage_obj, "completion_tokens", 0) or 0)
-        cost = self.estimate_cost_usd(model, p_tok, c_tok)
+        cost = self.estimate_cost_usd(wire_model, p_tok, c_tok)
 
         parsed_json: dict[str, Any] | None = None
         if response_format is not None and content:
@@ -572,7 +591,7 @@ class OpenAIClient:
         if use_cache:
             self.cache.set(
                 provider=self.provider_name,
-                model=model,
+                model=wire_model,
                 prompt_hash=prompt_hash,
                 temperature=temperature,
                 seed=seed,
@@ -589,7 +608,7 @@ class OpenAIClient:
             content=content,
             parsed_json=parsed_json,
             tool_calls=extracted_tool_calls,
-            model=model,
+            model=wire_model,
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
             cost_usd=cost,

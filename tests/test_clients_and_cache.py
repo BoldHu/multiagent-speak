@@ -586,3 +586,153 @@ def test_preflight_resolves_candidates_and_saves_json(tmp_path: Path) -> None:
     assert resolve_model_for_role("gate", resolved=loaded) == "gpt-5.6-luna"
     assert resolve_model_for_role("executor", resolved=loaded) == "gpt-6.1-terra"
     cache.close()
+
+
+def test_relay_secret_isolation_model_aliasing_and_layered_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dial_skill.utils.checkpoint import (
+        JsonlCheckpointWriter,
+        archive_superseded_relay_files,
+        load_layered_jsonl,
+        stamp_provenance,
+        summarize_layer_provenance,
+    )
+    from dial_skill.utils.secrets import (
+        describe_secret_sources,
+        load_openai_api_key,
+        load_openai_api_keys,
+        load_openai_relay_config,
+    )
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY_2", raising=False)
+    monkeypatch.delenv("OPENAI_RELAY_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_RELAY_BASE_URL", raising=False)
+
+    drive_root = tmp_path / "drive"
+    sec_dir = drive_root / "secrets"
+    sec_dir.mkdir(parents=True)
+    ws_root = tmp_path / "ws"
+    ws_root.mkdir()
+
+    (sec_dir / "OPENAI_KEY.txt").write_text("sk-official-11111111\n", encoding="utf-8")
+    (sec_dir / "OPENAI_KEY_2.txt").write_text("sk-official-22222222\n", encoding="utf-8")
+    (sec_dir / "OPENAI_KEY_3.txt").write_text(
+        'KEY = "sk-relay-33333333"\n'
+        'URL_LIST = ["https://ms.snaptokenflow.com", "https://ms.snaptokenflow.com/v1", "https://ms.snaptokenflow.com/v1/chat/completions"]\n'
+        'MODEL_LIST = ["gpt-5.4", "gpt-5.6-terra"]\n',
+        encoding="utf-8",
+    )
+
+    # Official loader MUST skip relay file OPENAI_KEY_3.txt and select OPENAI_KEY_2.txt!
+    assert load_openai_api_key(drive_root=drive_root, workspace_root=ws_root) == "sk-official-22222222"
+    off_keys = load_openai_api_keys(drive_root=drive_root, workspace_root=ws_root)
+    assert [src for src, _ in off_keys] == ["drive:OPENAI_KEY_2.txt", "drive:OPENAI_KEY.txt"]
+
+    # Relay loader MUST extract OPENAI_KEY_3.txt + normalized https://ms.snaptokenflow.com/v1
+    relay_cfg = load_openai_relay_config(drive_root=drive_root, workspace_root=ws_root, required=True)
+    assert relay_cfg is not None
+    assert relay_cfg.api_key == "sk-relay-33333333"
+    assert relay_cfg.base_url == "https://ms.snaptokenflow.com/v1"
+    assert relay_cfg.source == "drive:OPENAI_KEY_3.txt"
+
+    diag = describe_secret_sources(drive_root=drive_root, workspace_root=ws_root, include_relay=True)
+    assert diag["openai"]["source"] == "drive:OPENAI_KEY_2.txt"
+    assert diag["openai_relay"]["source"] == "drive:OPENAI_KEY_3.txt"
+    assert diag["openai_relay"]["base_url"] == "https://ms.snaptokenflow.com/v1"
+
+    # OpenAIClient with provider_name="openai_relay" + model_aliases keeps strict json_schema & reasoning_effort='none'
+    fake_relay = _FakeAsyncOpenAI(['{"status": "ok"}', "Checked."])
+    cache = SQLiteAPICache(tmp_path / "relay_cache.sqlite")
+    relay_client = OpenAIClient(
+        api_key=relay_cfg.api_key,
+        base_url=relay_cfg.base_url,
+        provider_name="openai_relay",
+        model_aliases={"gpt-4.1": "gpt-5.4", "gpt-5.6-terra": "gpt-5.6-terra"},
+        cache=cache,
+        async_client=fake_relay,
+    )
+    res_json = asyncio.run(
+        relay_client.complete_json(
+            model="gpt-4.1",
+            messages=[{"role": "user", "content": "check"}],
+            json_schema={
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["status"],
+                "properties": {"status": {"type": "string", "maxLength": 20}},
+            },
+        )
+    )
+    assert res_json.model == "gpt-5.4"
+    assert fake_relay.chat.completions.last_kwargs["model"] == "gpt-5.4"
+    assert fake_relay.chat.completions.last_kwargs["response_format"]["type"] == "json_schema"
+    assert "maxLength" not in fake_relay.chat.completions.last_kwargs["response_format"]["json_schema"]["schema"]["properties"]["status"]
+
+    res_tool = asyncio.run(
+        relay_client.complete_text(
+            model="gpt-5.6-terra",
+            messages=[{"role": "user", "content": "call ping"}],
+            tools=[{"type": "function", "function": {"name": "ping", "parameters": {"type": "object"}}}],
+            use_cache=False,
+        )
+    )
+    assert res_tool.model == "gpt-5.6-terra"
+    assert fake_relay.chat.completions.last_kwargs.get("reasoning_effort") == "none"
+    cache.close()
+
+    # Layered JSONL overlay & official replacement verification
+    official_p = tmp_path / "official.jsonl"
+    relay_p = tmp_path / "relay.jsonl"
+    post_off_p = tmp_path / "post_official.jsonl"
+
+    JsonlCheckpointWriter(official_p).append(
+        stamp_provenance(
+            {"id": "t1", "score": 5.0},
+            api_mode="official",
+            api_source="official:api.openai.com",
+            requested_model="gpt-4.1",
+            actual_model="gpt-4.1",
+        )
+    )
+    JsonlCheckpointWriter(relay_p).append(
+        stamp_provenance(
+            {"id": "t1", "score": 7.0},
+            api_mode="relay",
+            api_source="relay:https://ms.snaptokenflow.com/v1",
+            requested_model="gpt-4.1",
+            actual_model="gpt-5.4",
+        )
+    )
+    JsonlCheckpointWriter(relay_p).append(
+        stamp_provenance(
+            {"id": "t2", "score": 8.0},
+            api_mode="relay",
+            api_source="relay:https://ms.snaptokenflow.com/v1",
+            requested_model="gpt-5.6-terra",
+            actual_model="gpt-5.6-terra",
+        )
+    )
+
+    # NB12 precedence: official overrides relay on t1, relay fills gap t2
+    merged_nb12, layers_nb12, src_nb12 = load_layered_jsonl(
+        [("relay_provisional", relay_p), ("official", official_p)],
+        key_fn=lambda r: r["id"],
+    )
+    assert merged_nb12["t1"]["score"] == 5.0 and src_nb12["t1"] == "official"
+    assert merged_nb12["t2"]["score"] == 8.0 and src_nb12["t2"] == "relay_provisional"
+    assert summarize_layer_provenance(src_nb12) == {"official": 1, "relay_provisional": 1}
+
+    # NB11 3-layer precedence: post_official > relay > pre_official
+    JsonlCheckpointWriter(post_off_p).append({"id": "t1", "score": 9.0})
+    merged_nb11, _, src_nb11 = load_layered_jsonl(
+        [("official_pre573", official_p), ("relay_post573", relay_p), ("official_post573", post_off_p)],
+        key_fn=lambda r: r["id"],
+    )
+    assert merged_nb11["t1"]["score"] == 9.0 and src_nb11["t1"] == "official_post573"
+    assert merged_nb11["t2"]["score"] == 8.0 and src_nb11["t2"] == "relay_post573"
+
+    # Safe non-destructive archival of superseded relay files
+    archived = archive_superseded_relay_files([relay_p], tmp_path / "archive")
+    assert len(archived) == 1 and archived[0].is_file() and not relay_p.exists()
