@@ -265,9 +265,14 @@ class BlindedDualJudge:
                 seed=self.seed + idx,
             )
             raw = dict(res.parsed_json or {})
+            actual_j_model = (
+                j_client.resolve_model(j_model)
+                if hasattr(j_client, "resolve_model")
+                else j_model
+            )
             per_judge.append(
                 {
-                    "judge_model": j_model,
+                    "judge_model": actual_j_model,
                     "helpfulness": _coerce_rubric_score(raw.get("helpfulness", 0.0)),
                     "conciseness": _coerce_rubric_score(raw.get("conciseness", 0.0)),
                     "appropriateness": _coerce_rubric_score(raw.get("appropriateness", 0.0)),

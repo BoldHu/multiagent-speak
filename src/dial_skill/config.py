@@ -21,23 +21,27 @@ class JevSettings(BaseModel):
 
 class OpenAISettings(BaseModel):
     luna_candidates: list[str] = Field(
-        default_factory=lambda: ["gpt-6-luna", "gpt-5.6-luna", "gpt-4.1-mini"]
+        default_factory=lambda: ["gpt-5.6-luna", "gpt-5.4-mini", "gpt-6-luna"]
     )
     terra_candidates: list[str] = Field(
-        default_factory=lambda: ["gpt-6.1-terra", "gpt-5.6-terra", "gpt-4.1"]
+        default_factory=lambda: ["gpt-5.6-terra", "gpt-5.4", "gpt-6.1-terra"]
     )
-    sol_candidates: list[str] = Field(default_factory=lambda: ["gpt-6.1-sol", "gpt-6-astra"])
+    sol_candidates: list[str] = Field(default_factory=lambda: ["gpt-5.6-sol", "gpt-6.1-sol", "gpt-6-astra"])
     max_concurrency: int = 8
     timeout_sec: int = 60
     pricing_per_1m_tokens: dict[str, dict[str, float]] = Field(
         default_factory=lambda: {
             "gpt-6-luna": {"input": 0.25, "output": 1.00},
             "gpt-5.6-luna": {"input": 0.25, "output": 1.00},
+            "gpt-5.4-mini": {"input": 0.40, "output": 1.60},
+            "gpt-5.4-nano": {"input": 0.15, "output": 0.60},
             "gpt-4.1-mini": {"input": 0.40, "output": 1.60},
             "gpt-6.1-terra": {"input": 2.00, "output": 8.00},
             "gpt-5.6-terra": {"input": 2.00, "output": 8.00},
+            "gpt-5.4": {"input": 2.50, "output": 10.00},
             "gpt-4.1": {"input": 2.00, "output": 8.00},
             "gpt-6.1-sol": {"input": 5.00, "output": 20.00},
+            "gpt-5.6-sol": {"input": 5.00, "output": 20.00},
             "gpt-6-astra": {"input": 5.00, "output": 20.00},
             "default": {"input": 1.00, "output": 4.00},
         }

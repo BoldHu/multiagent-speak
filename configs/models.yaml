@@ -7,15 +7,16 @@ jev:
   cost_per_call_usd: 0.0005
 
 openai:
-  luna_candidates: ["gpt-6-luna", "gpt-5.6-luna", "gpt-4.1-mini"]
-  terra_candidates: ["gpt-6.1-terra", "gpt-5.6-terra", "gpt-4.1"]
-  sol_candidates: ["gpt-6.1-sol", "gpt-6-astra"]
+  luna_candidates: ["gpt-5.6-luna", "gpt-5.4-mini", "gpt-6-luna"]
+  terra_candidates: ["gpt-5.6-terra", "gpt-5.4", "gpt-6.1-terra"]
+  sol_candidates: ["gpt-5.6-sol", "gpt-6.1-sol", "gpt-6-astra"]
   max_concurrency: 8
   timeout_sec: 60
   pricing_per_1m_tokens:
     gpt-6-luna: {input: 0.25, output: 1.00}
     gpt-5.6-luna: {input: 0.25, output: 1.00}
     gpt-5.4-mini: {input: 0.40, output: 1.60}
+    gpt-5.4-nano: {input: 0.15, output: 0.60}
     gpt-4.1-mini: {input: 0.40, output: 1.60}
     gpt-4o-mini: {input: 0.15, output: 0.60}
     gpt-6.1-terra: {input: 2.00, output: 8.00}

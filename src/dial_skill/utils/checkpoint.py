@@ -190,3 +190,31 @@ def archive_superseded_relay_files(
         shutil.move(str(src), str(dst))
         archived.append(dst)
     return archived
+
+
+def canonicalize_record_model_id(record: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a saved episode/judgment dict so `model_id` reflects its truthful `actual_model` (for zero-cost reuse).
+
+    For example, a previously saved provisional relay record with `model_id="gpt-4.1+gpt-4.1"` and
+    `actual_model="gpt-5.4"` is cleanly normalized to `model_id="gpt-5.4+gpt-5.4"` so it can be reused
+    directly under the native GPT-5 suite without re-running API calls.
+    """
+    out = dict(record)
+    actual = str(out.get("actual_model") or "").strip()
+    raw_mid = str(out.get("model_id") or "").strip()
+    if actual and raw_mid:
+        if "+" in raw_mid:
+            parts = raw_mid.split("+")
+            if parts[0] != actual:
+                out["model_id"] = "+".join([actual] * len(parts))
+        elif raw_mid != actual:
+            out["model_id"] = actual
+    return out
+
+
+def has_expected_primary_judge(judgment_record: dict[str, Any], expected_primary_judge: str) -> bool:
+    """Return True if a cached judgment was graded deterministically (silence) or with `expected_primary_judge`."""
+    jm = str(judgment_record.get("actual_judge_model") or judgment_record.get("judge_model") or "")
+    if jm.startswith("deterministic_silence"):
+        return True
+    return expected_primary_judge in jm

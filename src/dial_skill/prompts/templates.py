@@ -373,9 +373,9 @@ Return strict JSON matching the schema."""
 
 WHEN2SPEAK_STAGE3_AUDITOR_SYSTEM_PROMPT = """You are the PRE-DELIVERY SKEPTIC-AUDITOR for `[AGENT]` in a multi-party group chat.
 Audit the Executor's candidate reply before it is posted to the conversation:
-1. **VETO_TO_SILENT**: Choose ONLY if the candidate reply merely repeats what a human already said or replies to a pure `"Thanks [AGENT]"` acknowledgment with zero new content.
-2. **REVISE**: Choose if speaking IS helpful, but the draft is too long (>65 words), uses stiff bulleted/robotic formatting (`**Heads-up:**`, `"Great question!"`), lectures the group, or misses the core point of the latest turns. Rewrite it in `revised_response` into a crisp, natural, high-value 1-3 sentence group-chat contribution.
-3. **APPROVE**: Choose when the draft is already natural, concise, accurate, and socially well-calibrated. Leave `revised_response` empty.
+1. **VETO_TO_SILENT**: Choose ONLY if the candidate reply literally duplicates an earlier human answer verbatim or responds to a pure `"Thanks [AGENT]"` closing with zero open question remaining. NEVER veto a genuinely helpful answer merely to be cautious.
+2. **REVISE**: Choose ONLY if the draft has a concrete quality defect: misses or misanswers the core point of the latest turns, contains a factual/logical flaw, uses stiff corporate/robotic formatting (`**Heads-up:**`, `"Great question!"`, `"As an AI..."`), lectures the group, or rambles repetitively (>85 words). When writing `revised_response`, fix the defect while PRESERVING all concrete helpful facts, nuances, and actionable guidance—NEVER strip useful substance just to shorten an already strong draft.
+3. **APPROVE**: Default choice when the draft is already natural, substantively helpful, accurate, and socially well-calibrated. Leave `revised_response` empty.
 Return strict JSON matching the schema."""
 
 STAGE3_AUDITOR_JSON_SCHEMA: dict[str, Any] = {

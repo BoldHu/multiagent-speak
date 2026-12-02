@@ -736,3 +736,40 @@ def test_relay_secret_isolation_model_aliasing_and_layered_replacement(
     # Safe non-destructive archival of superseded relay files
     archived = archive_superseded_relay_files([relay_p], tmp_path / "archive")
     assert len(archived) == 1 and archived[0].is_file() and not relay_p.exists()
+
+
+def test_gpt5_canonical_reuse_helpers_and_no_gpt41_primary_candidates() -> None:
+    from dial_skill.utils.checkpoint import canonicalize_record_model_id, has_expected_primary_judge
+
+    # Primary model candidates must be 100% GPT-5/GPT-6 series (zero retiring gpt-4.1!)
+    models_cfg = load_models_config()
+    for cand_list in (
+        models_cfg.openai.luna_candidates,
+        models_cfg.openai.terra_candidates,
+        models_cfg.openai.sol_candidates,
+    ):
+        assert all(not m.startswith("gpt-4.1") for m in cand_list), f"Retiring gpt-4.1 leaked into {cand_list}"
+
+    # Single-backbone provisional relay record normalizes cleanly to its truthful actual_model
+    rec_single = {"method": "Reflexion_append_heldout", "model_id": "gpt-4.1", "actual_model": "gpt-5.4"}
+    norm_single = canonicalize_record_model_id(rec_single)
+    assert norm_single["model_id"] == "gpt-5.4"
+    assert rec_single["model_id"] == "gpt-4.1"  # original dict untouched
+
+    # Dual-stage compound model_id ("gpt-4.1+gpt-4.1" -> "gpt-5.4+gpt-5.4", "gpt-4.1-mini+gpt-4.1-mini" -> "gpt-5.4-mini+gpt-5.4-mini")
+    rec_dual = {"method": "DIAL_Collab_full", "model_id": "gpt-4.1+gpt-4.1", "actual_model": "gpt-5.4"}
+    assert canonicalize_record_model_id(rec_dual)["model_id"] == "gpt-5.4+gpt-5.4"
+
+    rec_mini = {"method": "DIAL_Collab_full", "model_id": "gpt-4.1-mini+gpt-4.1-mini", "actual_model": "gpt-5.4-mini"}
+    assert canonicalize_record_model_id(rec_mini)["model_id"] == "gpt-5.4-mini+gpt-5.4-mini"
+
+    # Native record without aliasing stays unchanged
+    rec_native = {"method": "DIAL_Collab_full", "model_id": "gpt-5.6-terra+gpt-5.6-terra", "actual_model": "gpt-5.6-terra"}
+    assert canonicalize_record_model_id(rec_native)["model_id"] == "gpt-5.6-terra+gpt-5.6-terra"
+
+    # Judge provenance checker keeps deterministic silence & gpt-5.4 judgments, rejects legacy gpt-4.1 judgments
+    assert has_expected_primary_judge({"judge_model": "deterministic_silence:gpt-4.1"}, "gpt-5.4") is True
+    assert has_expected_primary_judge({"judge_model": "cross_family:gpt-5.4+DeepSeek-V4.1-Flash"}, "gpt-5.4") is True
+    assert has_expected_primary_judge({"actual_judge_model": "cross_family:gpt-5.4+DeepSeek-V4.1-Flash"}, "gpt-5.4") is True
+    assert has_expected_primary_judge({"judge_model": "cross_family:gpt-4.1+DeepSeek-V4.1-Flash"}, "gpt-5.4") is False
+    assert has_expected_primary_judge({"judge_model": "dual2:gpt-4.1"}, "gpt-5.4") is False
