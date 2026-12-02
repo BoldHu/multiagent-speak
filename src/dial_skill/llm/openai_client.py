@@ -141,15 +141,29 @@ def _uses_max_completion_tokens(model: str, provider_name: str) -> bool:
 
 
 def _default_json_max_tokens(model: str, provider_name: str) -> int | None:
-    """Return a safe output cap for JSON calls: None (provider default) for AutoDL/reasoning models, 1536 for GPT-4.*."""
+    """Return a safe output cap for JSON calls: None for AutoDL/o-series reasoning models, 1536 for GPT-4/5/6 chat.
+
+    Explicitly capping GPT-5/GPT-6 structured JSON calls (via `max_completion_tokens=1536`) also prevents
+    New-API relays (e.g., SnapTokenFlow) from pre-charging ~$0.45+ per request on unbounded output budgets.
+    """
     m = model.lower()
     if (
         not _is_openai_api_provider(provider_name)
-        or _uses_max_completion_tokens(model, provider_name)
+        or m.startswith(("o1", "o3", "o4"))
         or any(tok in m for tok in ("deepseek", "glm", "qwen", "reason", "think", "r1"))
     ):
         return None
     return 1536
+
+
+def _default_text_max_tokens(model: str, provider_name: str) -> int | None:
+    """Return a generous output cap (2048) for OpenAI relay text/tool calls to avoid New-API huge pre-charge holds."""
+    if (provider_name or "").lower() != "openai_relay":
+        return None
+    m = model.lower()
+    if m.startswith(("o1", "o3", "o4")) or any(tok in m for tok in ("deepseek", "glm", "qwen", "reason", "think", "r1")):
+        return None
+    return 2048
 
 
 def _build_schema_keys_hint(response_format: dict[str, Any] | None) -> str:
@@ -411,12 +425,18 @@ class OpenAIClient:
         }
         if seed is not None:
             kwargs["seed"] = seed
-        # Cap structured JSON calls safely when caller leaves max_tokens=None
-        # (None for reasoning/AutoDL models so <think> never truncates JSON; 1536 for GPT-4.* to block 32k loops).
+        # Cap output tokens safely when caller leaves max_tokens=None:
+        # - JSON on OpenAI/relay GPT-4/5/6 -> 1536 (blocks 32k loops & New-API ~$0.46 pre-charge holds)
+        # - Text/tools on OpenAI relays -> 2048 (prevents New-API 403 insufficient_user_quota when balance < $0.47)
+        # - AutoDL / o-series reasoning models -> None so <think> never truncates.
         eff_max_tokens = (
             max_tokens
             if max_tokens is not None
-            else (_default_json_max_tokens(wire_model, self.provider_name) if response_format is not None else None)
+            else (
+                _default_json_max_tokens(wire_model, self.provider_name)
+                if response_format is not None
+                else _default_text_max_tokens(wire_model, self.provider_name)
+            )
         )
         if eff_max_tokens is not None:
             if _uses_max_completion_tokens(wire_model, self.provider_name):

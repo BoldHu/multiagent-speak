@@ -667,6 +667,7 @@ def test_relay_secret_isolation_model_aliasing_and_layered_replacement(
     )
     assert res_json.model == "gpt-5.4"
     assert fake_relay.chat.completions.last_kwargs["model"] == "gpt-5.4"
+    assert fake_relay.chat.completions.last_kwargs["max_completion_tokens"] == 1536
     assert fake_relay.chat.completions.last_kwargs["response_format"]["type"] == "json_schema"
     assert "maxLength" not in fake_relay.chat.completions.last_kwargs["response_format"]["json_schema"]["schema"]["properties"]["status"]
 
@@ -679,6 +680,7 @@ def test_relay_secret_isolation_model_aliasing_and_layered_replacement(
         )
     )
     assert res_tool.model == "gpt-5.6-terra"
+    assert fake_relay.chat.completions.last_kwargs.get("max_completion_tokens") == 2048
     assert fake_relay.chat.completions.last_kwargs.get("reasoning_effort") == "none"
     cache.close()
 
