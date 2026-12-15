@@ -1,0 +1,136 @@
+% Method overview figure for DIAL-Collab (draft).
+% Compile standalone:  pdflatex fig_method.tex  ->  fig_method.pdf
+\documentclass[tikz,border=2pt]{standalone}
+\usepackage{times}
+\usepackage{amsmath,amssymb}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,calc,backgrounds}
+
+\definecolor{cteal}{HTML}{1F7A8C}
+\definecolor{camber}{HTML}{B87300}
+\definecolor{ccoral}{HTML}{C0392B}
+\definecolor{cslate}{HTML}{455A64}
+\definecolor{cgray}{HTML}{78909C}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\footnotesize,
+  >={Stealth[length=2.0mm]},
+  box/.style={draw, rounded corners=2pt, align=center, fill=white, line width=0.6pt,
+              inner sep=3pt, minimum height=0.75cm},
+  dec/.style={draw, diamond, aspect=2.3, align=center, fill=white, line width=0.6pt,
+              inner sep=0.4pt, font=\scriptsize},
+  chip/.style={draw=cgray, fill=cgray!15, rounded corners=2pt, font=\scriptsize,
+               inner sep=2pt, minimum height=0.42cm, minimum width=0.85cm},
+  ptitle/.style={font=\small\bfseries, anchor=north west},
+  flow/.style={->, line width=0.65pt},
+  sflow/.style={->, line width=0.6pt, cgray},
+  fb/.style={->, line width=0.6pt, dashed, cslate},
+  lbl/.style={font=\scriptsize, inner sep=1pt},
+]
+
+% ---------------------------------------------------------------- panels
+\begin{scope}[on background layer]
+  \fill[rounded corners=5pt, fill=cslate!6]  (0.0,1.3) rectangle (2.5,8.4);
+  \fill[rounded corners=5pt, fill=cteal!7]   (2.75,1.3) rectangle (7.2,8.4);
+  \fill[rounded corners=5pt, fill=camber!8]  (7.45,1.3) rectangle (13.15,8.4);
+  \fill[rounded corners=5pt, fill=ccoral!7]  (13.4,1.3) rectangle (17.5,8.4);
+\end{scope}
+\node[ptitle, text=cslate] at (0.1,8.35)   {Input};
+\node[ptitle, text=cteal]  at (2.85,8.35)  {Evidence selection};
+\node[ptitle, text=camber] at (7.55,8.35)  {Deciding whether and where to speak};
+\node[ptitle, text=ccoral] at (13.5,8.35)  {Response generation};
+
+% ---------------------------------------------------------------- input
+\node[box, draw=cslate] (chat) at (1.25,6.6)
+  {Group chat\\[2pt] $\mathcal{H}_t$};
+\node[box, draw=cslate, dashed] (ws) at (1.25,4.3)
+  {Workspace\\ snapshot$^{*}$};
+
+% ---------------------------------------------------------------- evidence selection
+\node[box, draw=cteal] (jev) at (4.95,7.2)
+  {\textbf{Jev} (System-1 triage)\\[2pt]
+   $p_{\mathrm{rel}}(m_i)$,\ $p_{\mathrm{need}}(m_i)$,\ $p(k\,|\,m_i)$};
+\node[dec, draw=cteal] (exit) at (4.6,5.95) {$E_t$\,?};
+\node[chip] (s1) at (6.45,5.95) {Silent};
+\node[box, draw=cteal, dashed] (split) at (4.95,4.6)
+  {Workspaces$^{*}$: split into threads,\\ drop chatter, read-only lookup};
+\node[box, draw=cteal] (ev) at (4.95,3.0)
+  {Shared evidence set $\mathcal{E}_t$, $|\mathcal{E}_t|\le K$\\[2pt]
+   2 recent $+$ speak cues $+$ silence cues\\[2pt]
+   task-type distribution $\pi_t(k)$};
+
+\draw[flow] (chat.east) -- ++(0.12,0) |- (jev.west);
+\draw[flow, dashed] (ws.east) -- ++(0.12,0) |- (split.west);
+\draw[flow] (jev.south -| exit) -- (exit);
+\draw[sflow] (exit) -- node[lbl, above]{yes} (s1);
+\draw[flow] (exit) -- node[lbl, right]{no} (exit |- split.north);
+\draw[flow] (split) -- (ev);
+
+% ---------------------------------------------------------------- gating
+\node[box, draw=camber] (adv) at (8.6,7.2)
+  {\textbf{Advocate}\\[2pt] $s_{\mathrm{adv}},\ \hat{k},\ \ell_{\mathrm{adv}}$};
+\node[dec, draw=camber] (floor) at (10.9,7.2) {$s_{\mathrm{adv}}\!\ge\!\theta_{\mathrm{adv}}$?};
+\node[chip] (s2) at (12.72,7.2) {Silent};
+\node[box, draw=camber] (skep) at (11.3,5.85)
+  {\textbf{Skeptic}\\[1pt] reads $\mathcal{E}_t$ and\\ Advocate rationale\\[1pt]
+   $s_{\mathrm{skep}},\ \ell_{\mathrm{skep}}$};
+\node[box, draw=camber] (margin) at (10.0,4.5)
+  {$\Delta_t = s_{\mathrm{adv}}-\lambda\, s_{\mathrm{skep}}-\delta_k$\\[2pt]
+   $\kappa_t=\min(s_{\mathrm{adv}},s_{\mathrm{skep}})$};
+
+% ladder
+\def\ly{3.45}
+\foreach \i/\name/\shade in {0/Silent/12,1/DM/25,2/Thread/45,3/Channel/70}{
+  \node[draw=camber, fill=camber!\shade, minimum width=1.22cm, minimum height=0.5cm,
+        font=\scriptsize, inner sep=0pt] (L\i) at (8.55+1.24*\i,\ly) {\name};
+}
+\foreach \i/\t in {0/{\mathrm{dm}},1/{\mathrm{thread}},2/{\mathrm{channel}}}{
+  \node[font=\scriptsize, anchor=south] at (L\i.north east) {$\tau_{\t}$};
+}
+\node[font=\scriptsize, anchor=east] at (L0.west) {$\tilde{\ell}_t$};
+
+\node[box, draw=camber, minimum height=0.6cm, font=\scriptsize] (deesc) at (11.15,2.15)
+  {lower by $d_t$: high $\kappa_t$, Skeptic cap, $\gamma_k$\\
+   floor DM, cap $\max(\ell_{\mathrm{adv}},\ell_{\mathrm{skep}})$ $\Rightarrow \ell_t$};
+\node[font=\scriptsize\itshape, text=cslate, anchor=west] at (7.55,1.5)
+  {When2Speak: $\ell_t\ge 1 \Rightarrow$ Speak};
+
+\draw[flow] (ev.east) -- ++(0.3,0) |- (adv.west);
+\draw[flow] (adv) -- (floor);
+\draw[sflow] (floor) -- node[lbl, above]{no} (s2);
+\draw[flow] (floor.south) -- node[lbl, right]{yes} (floor.south |- skep.north);
+\draw[flow] (adv.south) -- (adv.south |- margin.north);
+\draw[flow] (skep.south) -- (skep.south |- margin.north);
+\draw[flow] (margin.south) -- (margin.south |- L1.north);
+\draw[flow] (L2.south) -- (L2.south |- deesc.north);
+\draw[sflow] (L0.south) -- ++(0,-0.25) node[below, chip]{Silent};
+
+% ---------------------------------------------------------------- response
+\node[box, draw=ccoral, font=\scriptsize] (exec) at (15.35,7.05)
+  {\footnotesize\textbf{Executor}\\[1pt] task guideline $k$ $+$\\ workplace rules, tools$^{*}$\\ $\Rightarrow$ response $r_t$};
+\node[dec, draw=ccoral] (aud) at (15.1,5.55) {\textbf{Auditor}};
+\node[chip] (s3) at (16.85,5.55) {Silent};
+\node[box, draw=ccoral] (deliver) at (15.1,4.0)
+  {Deliver $r_t$ at level $\ell_t$};
+
+\draw[flow] (deesc.east) -- (13.65,2.15) |- (exec.west);
+\node[lbl, anchor=west] at (13.7,2.6) {$\ell_t\!\ge\!1$};
+\draw[flow] (exec.south -| aud) -- (aud);
+\draw[flow] (aud) -- node[lbl, right]{approve} (deliver);
+\draw[sflow] (aud) -- node[lbl, above]{veto} (s3);
+\draw[flow] (aud.west) -- ++(-0.3,0) |- node[lbl, pos=0.25, left]{revise} ($(exec.south west)+(0.3,0)$);
+
+% ---------------------------------------------------------------- online guideline update band
+\node[draw=cslate, dashed, rounded corners=3pt, fill=cslate!4, minimum width=8.2cm, minimum height=0.5cm,
+      font=\scriptsize, align=center] (guide) at (13.35,0.5)
+  {Task guidelines $(\delta_k,\ \gamma_k,\ \text{rules})$\ \ $\leftarrow$\ \ online update from $\mathbb{I}_{\mathrm{fp}},\ \mathbb{I}_{\mathrm{fn}},\ \mathbb{I}_{\mathrm{scope}}$};
+\draw[fb] (deliver.south) -- node[lbl, right]{feedback} (deliver.south |- guide.north);
+\draw[fb] (deesc.south |- guide.north) -- node[lbl, right]{$\delta_k,\gamma_k$} (deesc.south);
+\draw[fb] (guide.east) -- ++(-0.0,0) -| (17.4,7.15) -- (exec.east);
+
+% ---------------------------------------------------------------- legend
+\node[font=\scriptsize, text=cslate, anchor=west] at (0.0,0.3) {$^{*}$\,workspaces only};
+\draw[flow] (0.0,0.85) -- ++(0.4,0) node[right, font=\scriptsize]{decision};
+\draw[fb] (1.75,0.85) -- ++(0.4,0) node[right, font=\scriptsize, text=black]{online feedback};
+\end{tikzpicture}
+\end{document}

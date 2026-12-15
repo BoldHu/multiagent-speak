@@ -1,0 +1,994 @@
+% !TEX program = xelatex
+\documentclass[10pt,a4paper]{ctexart}
+
+% ============================================================================
+% 宏包与版面设置（独立审计文档，不影响 paper/ 下任何文件）
+% ============================================================================
+\usepackage[left=1.75cm,right=1.75cm,top=2.0cm,bottom=2.1cm]{geometry}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs,multirow,tabularx,makecell,array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[table]{xcolor}
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable,skins}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{caption}
+\usepackage{hyperref}
+
+% 配色定义（学术克制配色）
+\definecolor{Navy}{HTML}{1B365D}
+\definecolor{Teal}{HTML}{006D77}
+\definecolor{Coral}{HTML}{B8333A}
+\definecolor{Amber}{HTML}{9C6B00}
+\definecolor{Slate}{HTML}{4A5568}
+\definecolor{BgLight}{HTML}{F7FAFC}
+\definecolor{BgWarn}{HTML}{FFF8EB}
+\definecolor{BgBad}{HTML}{FDF2F2}
+\definecolor{BgGood}{HTML}{F0FAF4}
+\definecolor{RowTint}{HTML}{F4F6F9}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=Navy,
+    urlcolor=Teal,
+    citecolor=Navy,
+    pdftitle={When2Speak / DIAL-Collab 原始实验数据全量审计、指标深度解读与实验叙事重构指南},
+    pdfauthor={Independent Experiment Audit}
+}
+
+% 页眉页脚
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{Slate}When2Speak / DIAL-Collab 原始实验数据全量审计与实验叙事重构}
+\fancyhead[R]{\small\color{Slate}独立文档（未修改原论文）}
+\fancyfoot[C]{\small\color{Slate}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% 图表标题样式
+\captionsetup{font={small},labelfont={bf,color=Navy},skip=5pt}
+
+% 信息提示框样式
+\newtcolorbox{auditbox}[2][Navy]{
+    breakable,
+    enhanced,
+    colback=BgLight,
+    colframe=#1,
+    coltitle=white,
+    fonttitle=\bfseries\small,
+    title={#2},
+    boxrule=0.7pt,
+    arc=2pt,
+    left=7pt,right=7pt,top=5pt,bottom=5pt,
+    before skip=7pt,after skip=7pt
+}
+\newtcolorbox{warnbox}[1]{
+    breakable,
+    enhanced,
+    colback=BgWarn,
+    colframe=Amber,
+    coltitle=white,
+    fonttitle=\bfseries\small,
+    title={#1},
+    boxrule=0.7pt,
+    arc=2pt,
+    left=7pt,right=7pt,top=5pt,bottom=5pt,
+    before skip=7pt,after skip=7pt
+}
+\newtcolorbox{metricbox}[1]{
+    breakable,
+    enhanced,
+    colback=BgGood,
+    colframe=Teal,
+    coltitle=white,
+    fonttitle=\bfseries\small,
+    title={指标解读与数据透视：#1},
+    boxrule=0.7pt,
+    arc=2pt,
+    left=7pt,right=7pt,top=5pt,bottom=5pt,
+    before skip=6pt,after skip=8pt
+}
+
+% 列表紧凑间距
+\setlist[itemize]{leftmargin=*,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=*,itemsep=2pt,topsep=3pt}
+
+% 表格列居中/左对齐辅助
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+
+% 状态标签宏
+\newcommand{\tagGood}{\textcolor{Teal}{\textbf{[强支持]}}}
+\newcommand{\tagMid}{\textcolor{Amber}{\textbf{[有条件/需核查]}}}
+\newcommand{\tagBad}{\textcolor{Coral}{\textbf{[负面/硬伤]}}}
+\newcommand{\sigYes}{\textcolor{Teal}{\textbf{显著}}}
+\newcommand{\sigNo}{\textcolor{Coral}{不显著}}
+
+\title{\vspace{-1.0cm}\textbf{\Large When2Speak / DIAL-Collab 原始实验数据全量审计、}\\[4pt]
+\textbf{\Large 指标深度解读与实验叙事重构指南}}
+\author{\small 独立分析文档 \quad|\quad 数据来源：\texttt{notebooks/00}--\texttt{12} 原始运行输出 \quad|\quad 图片来源：项目现存全部 7 张原图}
+\date{\small 整理日期：2026-12-10（零修改现有 \texttt{paper/} 目录）}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{auditbox}[Navy]{文档原则与阅读说明}
+\begin{itemize}
+    \item \textbf{零修饰原则}：本文档全部实验数据严格提取自项目内已执行的 13 个 Jupyter Notebook（\texttt{NB00}--\texttt{NB12}）的\textbf{原始打印日志与 DataFrame 输出}，\textbf{保留原始方法名}（如 \texttt{DIAL\_Collab} vs.\ \texttt{DIAL\_parallel}、\texttt{A4\_advocate\_only}、\texttt{A4\_skeptic\_only\_gate}、\texttt{PageMantle-Hard}、\texttt{Official-8}），不套用现有草稿中的后处理重命名（如``方案 A''），不隐藏任何负面、不显著或倒挂结果。
+    \item \textbf{原图保真原则}：本文档插入的 7 张图片全部来自项目\textbf{现有图表资产}——5 张由 \texttt{paper/figures/*.pdf} 原样复制的矢量 PDF，2 张直接提取自 \texttt{NB08}/\texttt{NB09} 单元格输出的原始 PNG，未对图表内容作任何修饰。
+    \item \textbf{不干扰原论文}：本文件及配套图目录全部独立存放于 \texttt{experiment\_audit/} 下，\texttt{paper/main.tex} 及已有论文文件零改动。
+    \item \textbf{核心目的}：先厘清\textbf{每一个指标的真实物理含义与统计陷阱}（\S\ref{sec:metrics}），再摊开\textbf{全部两代实验的原始底牌}（\S\ref{sec:era2}--\S\ref{sec:era1}），据此冷静判定\textbf{好结果 vs.\ 坏结果}（\S\ref{sec:goodbad}）、\textbf{正文 vs.\ 附录 vs.\ 剔除依据}（\S\ref{sec:placement}），最终给出 \textbf{3 套可落地的实验叙事重构路线}（\S\ref{sec:narrative}）。
+\end{itemize}
+\end{auditbox}
+
+\tableofcontents
+\clearpage
+
+% ============================================================================
+% SECTION 1
+% ============================================================================
+\section{项目全量实验总览与原始数据卫生审计}
+\label{sec:overview}
+
+\subsection{全部 13 个 Notebook 实验资产地图（两代批次演进）}
+
+项目实验明确划分为\textbf{两代不可混排的批次}：
+\begin{itemize}
+    \item \textbf{Era I（历史/早期批次，\texttt{NB00}--\texttt{NB09}，2026-11-20 至 11-24）}：骨干为 \texttt{gpt-4.1-mini}（Luna）与 \texttt{gpt-4.1}（Terra），裁判为 \texttt{gpt-4.1}（局部配 \texttt{DeepSeek-V4.1-Flash}）。包含唯一完整的 7 维消融矩阵（\texttt{A1}--\texttt{A7}）、早期模板集 \texttt{PageMantle-Ext}、初代 \texttt{Official-8} 与初代 \texttt{PageMantle-Hard}。
+    \item \textbf{Era II（核心主批次，\texttt{NB10}--\texttt{NB12}，2026-12-02 至 12-04）}：针对第一轮审稿意见重跑的 GPT-5 系列实验，骨干为 \texttt{gpt-5.4-mini}、\texttt{gpt-5.4}、\texttt{gpt-5.6-terra}（经中转 \texttt{ms.snaptokenflow.com}），统一采用跨家族双裁判 \texttt{gpt-5.4 + DeepSeek-V4.1-Flash}，所有时机基线统一在相同 200 轮验证集上校准，引入 Prompt-Matched Direct 与 Holm--Bonferroni 校正。
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{项目全部 13 个 Notebook 原始实验资产总览（不加修饰）}
+\label{tab:master_inventory}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llllll@{}}
+\toprule
+\textbf{Notebook} & \textbf{批次} & \textbf{基准与样本量} & \textbf{骨干模型} & \textbf{裁判模型} & \textbf{原始状态与关键注记} \\
+\midrule
+\texttt{NB00} & Setup & W2S 切分核验 (\texttt{200/400/2000}) & \texttt{4.1-mini/4.1}, \texttt{jev} & --- & 30 项单测通过；数据集缓存就绪 \\
+\texttt{NB01} & Build & PM-Ext (\texttt{64} 任务: \texttt{8+24+32}) & \texttt{gpt-4.1} 润色/审核 & --- & 0 重叠，DB 100\%，无歧义率 94.64\%（\textbf{含模板循环性}） \\
+\texttt{NB02} & Era I & W2S(\texttt{400})+PM-Ext(\texttt{16})+W1(\texttt{8}) & \texttt{gpt-4.1-mini} & \texttt{gpt-4.1} & \textbf{自动评分卡判 \texttt{NO\_GO} (3/5)}；\texttt{-skep} AUROC > \texttt{margin} \\
+\texttt{NB03} & Era I & W2S-Main (\texttt{2,000}) & \texttt{4.1-mini/4.1}, \texttt{jev} & --- & \textbf{仅 DIAL 校准}，B1/B2 未校准；后降为只读参考 \\
+\texttt{NB04} & Era I & PM-Ext (\texttt{40} eval + \texttt{24} stream) & \texttt{4.1-mini}, \texttt{4.1} & \texttt{gpt-4.1} & SilAcc 普遍 1.00；DB-CSE 进化反降 \texttt{-0.02} \\
+\texttt{NB05} & Era I & W2S(\texttt{1,000})+PM-Ext(\texttt{32})+Pareto & \texttt{gpt-4.1-mini} & \texttt{gpt-4.1} & \textbf{唯一完整 A1--A7 消融}；A4 Skep / A3 / A6 均推翻原预期 \\
+\texttt{NB06} & Era I & 汇总导出表格/图/30条人工表 & --- & --- & 导出 \texttt{human\_calibration\_30.csv}（\textbf{至今未填人工标注}） \\
+\texttt{NB07} & Era I & W2S(\texttt{400}) + PM-Ext(\texttt{24}) & 6 模型跨家族 & \texttt{4.1+DeepSeek} & \textbf{PM-Ext 上 \texttt{5.6-terra (-0.28)}, \texttt{5.6-sol (-1.21)} 倒挂} \\
+\texttt{NB08} & Era I & Deepnote Official-8 (\texttt{8} 任务) & \texttt{4.1-mini}, \texttt{4.1} & \texttt{4.1+DeepSeek} & 含 \textbf{1 张原图}；暴露 8.6$\to$1.8--3.5 断崖；v2 含污染 \\
+\texttt{NB09} & Era I & PM-Hard (\texttt{32} eval + \texttt{24} stream) & \texttt{4.1-mini}, \texttt{4.1} & \texttt{4.1+DeepSeek} & 含 \textbf{1 张原图}；v2 略低于 Flat v1；DB-CSE 7.22$\to$7.55 \\
+\rowcolor{RowTint}
+\texttt{NB10} & \textbf{Era II} & W2S(\texttt{2,000})+Cross(\texttt{400})+Qual(\texttt{100}) & \texttt{5.4-mini}, \texttt{5.6-terra}+4族 & \texttt{5.4+DeepSeek} & 对应 \texttt{main.tex} 表 1--4、图 2--3；全基线同口径校准 \\
+\rowcolor{RowTint}
+\texttt{NB11} & \textbf{Era II} & Official-8 (\texttt{8} 任务, clean) & \texttt{5.4-mini}, \texttt{5.4}, \texttt{5.6-terra} & \texttt{5.4+DeepSeek} & 对应 \texttt{main.tex} 附录表 8、图 4a；\textbf{实际 \texttt{n\_seeds=1}}，全不显著 \\
+\rowcolor{RowTint}
+\texttt{NB12} & \textbf{Era II} & PM-Hard (\texttt{32} eval + \texttt{24} stream) & \texttt{5.4-mini}, \texttt{5.4}, \texttt{5.6-terra} & \texttt{5.4+DeepSeek} & 对应 \texttt{main.tex} 表 5、图 4a/b；6/6 Holm 显著，但 Skep=8.44 最高 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{原始数据与现有 \texttt{paper/main.tex} 之间的 7 项卫生与包装差异}
+
+在重新设计实验叙事前，以下 7 个客观事实必须先摆在台面上：
+\begin{warnbox}{7 项必须提前知晓的原始数据审计预警}
+\begin{enumerate}
+    \item \textbf{``方案 A''命名偷换与口径冲突（\texttt{NB10} vs.\ \texttt{main.tex} 表 1）}：在 \texttt{NB10} 原始输出中，\texttt{gpt-5.4-mini} 上的顺序交叉质询版 \texttt{DIAL\_Collab} Macro-F1 仅 \textbf{0.592}（FIR=0.024, MIR=0.831），低于 \texttt{A4\_advocate\_only}（0.618）和并行版 \texttt{DIAL\_parallel}（0.610）。现有 \texttt{main.tex} 按 \texttt{naming\_and\_notation.md} 方案 A 把 \texttt{mini} 上的 \texttt{DIAL\_parallel} 改名为 \textbf{DIAL-Collab}，把真顺序版降级为 \textbf{with Cross-Examination}；但同一张表的 \texttt{terra} 行 \textbf{DIAL-Collab} 仍是顺序版（且未跑并行版）。更关键的是，\texttt{NB10} 的所有 Holm 检验均是以\textbf{顺序版 \texttt{DIAL\_Collab}} 为基准计算的，且图 \texttt{fig2\_w2s\_pareto\_cost.pdf} 中仍标着 \texttt{Par} 和 \texttt{Collab}，与 \texttt{main.tex} 表 1 冲突。
+    \item \textbf{宣称 Multi-Seed，实际全部为 Single-Seed}：\texttt{NB11} 标题及说明写着 3 seeds（42, 1042, 2042），但实际代码设为 \texttt{SEEDS=[42]}，结果表 15 行全部为 \texttt{n\_seeds=1, overall\_std=0.0}。
+    \item \textbf{跨模型 6 位小数完全重合异常（\texttt{NB10} Cross-Family）}：在 $N=400$ 子集上，\texttt{gpt-5.6-terra} 与 \texttt{GLM-5.3-flash} 的 \texttt{DIAL-Collab} 指标为 \texttt{Macro-F1=0.647932}、\texttt{FIR=0.034384}、\texttt{MIR=0.725490}（即完全相同的整数混淆矩阵 $\text{TP}=14,\text{FP}=12,\text{FN}=37,\text{TN}=337$），仅 AUROC 不同（0.7136 vs.\ 0.6890）。投稿前必须逐样本核对预测文件排除缓存/路由 bug。
+    \item \textbf{轨迹跨批次复用与中转端点混跑}：\texttt{NB11} 中 DIAL 48 条轨迹来自 \texttt{reused\_post573\_gpt5}，\texttt{terra} 基线 24 条来自 \texttt{reused\_official\_terra\_baseline}，而 \texttt{mini}/\texttt{5.4} 基线为 \texttt{relay} 新跑；\texttt{NB12} 中 \texttt{terra} 全线复用旧轨迹；且全部 GPT-5 调用经第三方中转 \texttt{ms.snaptokenflow.com}。
+    \item \textbf{``Stratified 100'' 实为顺序切片}：\texttt{NB10} 话语质量集实际取的是 \texttt{speak\_pool[:100]}（前 100 条），并非分层抽样。
+    \item \textbf{Legacy \texttt{gpt-4.1} 跨 notebook 数值漂移}：\texttt{NB03} 原始打印 \texttt{DIAL\_Skill\_luna=0.622 / terra=0.656}，而在 \texttt{NB10} 读盘重算表里显示为 \texttt{0.613 / 0.646}（因校准 floor 口径不同）。
+    \item \textbf{现有 \texttt{main.tex} 的选择性沉默与笔误}：摘要第 58 行笔误 \texttt{1.1\% to 8.\%}（漏写 6）；正文表 4（话语质量）只夸词数减半与 Conciseness，完全回避 Overall 显著输给 Direct（$p \le 0.0004$）；表 5 回避 \texttt{Skeptic-Only=8.438} 反超 Full（7.609）；在线适应只强调 \texttt{DB-CSE} 赢了不同底座的 \texttt{Reflexion}，淡化自身相对静态 \texttt{v0} 下降 \texttt{-0.406}。
+\end{enumerate}
+\end{warnbox}
+
+% ============================================================================
+% SECTION 2: METRICS DEEP ANALYSIS
+% ============================================================================
+\section{核心指标体系定义、物理含义与解读陷阱深度分析}
+\label{sec:metrics}
+
+重新构思实验叙事的第一步，是\textbf{真正吃透每个指标在算什么、对什么敏感、对什么盲区、以及为什么不同指标在本项目里会给出“看似矛盾”的结论}。下面按四大任务维度逐一拆解。
+
+\subsection{对话时机分类与校准指标（When2Speak）}
+
+在 When2Speak 主测试集（$N=2{,}000$）中，正负类极度不平衡：\textbf{Speak 正类仅 249 条（12.45\%）}，\textbf{Silent 负类高达 1,751 条（87.55\%）}。这一基率（base rate $= 0.1245$）直接决定了几乎所有分类指标的数值形态：
+
+\begin{table}[htbp]
+\centering
+\caption{When2Speak 时机决策与校准指标体系全解析（定义、业务含义与本项目解读要点）}
+\label{tab:metrics_w2s}
+\footnotesize
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}L{2.6cm}L{3.9cm}L{4.6cm}L{7.4cm}@{}}
+\toprule
+\textbf{指标} & \textbf{数学定义} & \textbf{物理/业务含义} & \textbf{本项目中的解读要点与陷阱} \\
+\midrule
+\textbf{Macro-F1 ($\uparrow$)} & $\tfrac{1}{2}(\text{F1}_{\text{Speak}} + \text{F1}_{\text{Silent}})$ & 兼顾“该说时说对”与“该静时静对”的二类算术平均，防止全预测 Silent 拿高准确率。 & \textbf{陷阱}：因 Silent 占 87.55\%，只要 FIR $< 10\%$，Silent-F1 轻松 $>0.91$，把 Macro-F1 的“地板”抬高到约 0.47--0.50。故 \textbf{Macro-F1 差 0.03，往往对应 Speak-F1 差 0.06}，必须配合 Speak-F1 / FIR / MIR 一起看。 \\
+\textbf{Speak-F1 ($\uparrow$)} & $\dfrac{2\,\text{TP}}{2\,\text{TP}+\text{FP}+\text{FN}}$ & 仅度量正类（真正该发言时刻）的精确率与召回率调和平均。 & 直接反映“有效主动发言”的纯质量。注意在 \texttt{mini} 上顺序 \texttt{DIAL\_Collab} 的 Speak-F1 仅 \textbf{0.252}（低于 Direct 的 0.282 和 Parallel 的 0.316），暴露出过保守问题。 \\
+\textbf{FIR ($\downarrow$)} \newline False Interruption Rate & $\dfrac{\text{FP}}{\text{FP}+\text{TN}} = \text{FPR}$ & \textbf{误打扰率}：本该保持沉默的回合里，智能体多嘴插话的比例。用户体验中最痛的指标。 & 本项目最亮眼的指标之一：\texttt{terra} Direct FIR=51.3\%（每两句沉默就插嘴一次，完全不可用），校准后压至 3.3\%。但\textbf{极低 FIR 可以通过“几乎不说话”轻易刷出来}，单看 FIR 会被误导。 \\
+\textbf{MIR ($\downarrow$)} \newline Missed Intervention Rate & $\dfrac{\text{FN}}{\text{FN}+\text{TP}} = 1-\text{Recall}$ & \textbf{漏检率}：本该出手相助的回合里，智能体装死的沉默比例。 & 本项目最大短板：默认校准下 \texttt{mini} \texttt{DIAL\_Collab} MIR 高达 \textbf{83.1\%}（漏掉超八成发言机会），\texttt{terra} 也达 \textbf{74.7\%}。根因之一是校准集仅 20 条正例导致阈值偏保守，必须结合 Pareto 曲线看同 FIR 下的 MIR。 \\
+\textbf{AUROC ($\uparrow$)} & ROC 曲线（TPR vs.\ FPR）下面积，等价于随机正例得分 $>$ 随机负例的概率。 & \textbf{无阈值排序能力}：剥离具体阈值选择的影响，衡量打分函数本身有多擅长区分 Speak 与 Silent。 & \textbf{核心裁决指标！}它直接证伪了“顺序质询提升判别力”：\texttt{terra} 上 \texttt{Advocate-Only} 与 \texttt{DIAL\_Collab} 的 AUROC \textbf{完全相同（0.711 = 0.711）}；\texttt{mini} 上顺序版（0.661）反而不如独立并行版（0.686）。 \\
+\textbf{AUPRC ($\uparrow$)} & Precision--Recall 曲线下面积（随机基线 = 正类比例 \textbf{0.1245}）。 & \textbf{低正例率下的头部排序纯度}：极其看重“得分最高的那一小撮样本是不是真的 Speak”。 & \textbf{比 AUROC 更贴合主动发言场景！}在 \texttt{terra} 上尽管 AUROC 都是 0.711，但 \texttt{DIAL\_Collab} AUPRC 从 0.318 升至 \textbf{0.351}（+0.033）——物理含义是：\textbf{Skeptic 擅长过滤“Advocate 给高分但其实不该说”的顶部假阳性}，因此在极低 FIR 区间（曲线最左端）精确率更高。 \\
+\textbf{ECE ($\downarrow$)} & $\sum_{b=1}^{10} \frac{|B_b|}{N}\left|\text{acc}(B_b)-\text{conf}(B_b)\right|$ & 10-bin 期望校准误差，衡量预测概率与真实发言频率的吻合度。 & \textbf{严重解读陷阱}：所有经 Platt 缩放的方法（连最弱的 \texttt{B2\_proact}、\texttt{B1\_single\_llm}）ECE 全部塌缩到 \textbf{0.018--0.027}，完全没有区分度！把 Platt 校准后的 0.024 拿去和未校准 Direct 的 0.441 比，只能说明 Platt 有效，不能说明架构优。 \\
+\textbf{Token Red.\% vs.\ Cost (\$/1k)} & Stage-1 压缩后输入 token 缩减率；Uncached 成本 = 实测 token $\times$ 公开单价。 & 压缩率反映单次调用上下文瘦身幅度；Uncached Cost 反映真实部署推理花销。 & \textbf{反直觉陷阱}：Stage-1 把单次提示词压缩了 \textbf{41.6\%}，但因引入 Jev 分诊 + Stage-2 多角色多次调用，总未缓存成本反而是 Direct 的 \textbf{6$\times$--22$\times$}（\texttt{mini} \$0.18$\to$\$3.97；\texttt{terra} \$1.40$\to$\$8.54）。切忌拿 Billed Cost（含缓存免费命中，如 \texttt{DIAL\_parallel} 显示 \$0.00）做比较。 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{话语质量评测指标（When2Speak Utterance Quality, \texorpdfstring{$N=100$}{N=100}）}
+
+\begin{table}[htbp]
+\centering
+\caption{When2Speak 话语质量指标（0--10 分盲审双裁判）含义与本项目失真分析}
+\label{tab:metrics_utt}
+\renewcommand{\arraystretch}{1.12}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}L{3.1cm}L{5.4cm}L{8.4cm}@{}}
+\toprule
+\textbf{指标} & \textbf{评分维度与定义} & \textbf{本项目中的深度解读与隐患} \\
+\midrule
+\textbf{Overall (0--10)} & 双裁判（\texttt{gpt-5.4 + DeepSeek-V4.1-Flash}）盲审综合质量均值，参考人类金标回复。 & \textbf{唯一主指标，但本项目显著落后于 Direct}（\texttt{mini}: 6.343 vs.\ 8.239, $p=0.0001$；\texttt{terra}: 7.998 vs.\ 8.610, $p=0.0004$）。绝不可在正文中忽略 Overall 而只挑子分报喜。 \\
+\textbf{Helpfulness} & 回复是否实质解决对话中人的问题、信息是否充分完整。 & \textbf{拉垮 Overall 的罪魁祸首}：\texttt{mini} 上从 Direct 的 8.182 暴跌至 \textbf{5.530}（-2.65 分！）。除过度精简损失信息外，极可能存在部分样本被 Auditor 否决成空输出或过短模板导致极低分（日志未单独汇报空回复率，亟需排查）。 \\
+\textbf{Conciseness} & 回复是否言简意赅、不废话、不占群聊注意力。 & 本项目唯一胜过 Direct 的维度（9.136 / 8.979 vs.\ 8.137）。但该指标本质上是执行器硬编码字数约束（$\le 65$ 词）的直接产物，属于\textbf{“提示词强制买来的简洁”}。 \\
+\textbf{Appropriateness} & 语气、礼貌度与群聊角色定位是否恰当自然。 & \texttt{terra} 上与 Direct 接近（8.620 vs.\ 8.762），\texttt{mini} 上落后约 1 分（7.753 vs.\ 8.739）。 \\
+\textbf{Avg Words} & 平均回复词数（非打分项，描述性行为指标）。 & Direct 约 \textbf{69 词}，DIAL 约 \textbf{32--39 词}（砍半）。由于 LLM 裁判存在经典的\textbf{长度偏好（verbosity bias）}，且参考回复本身偏详尽，长度差异与内容质量发生了严重混淆（confounding）。 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{多服务企业工作区指标（Official-8 与 PageMantle-Hard）}
+
+企业工作区沿用 Deepnote 官方的严格 0--10 整数评分标准（经双裁判取均值后出现 0.5 档），其\textbf{最核心的非线性结构}在于\textbf{零分红线（\texttt{important\_mistakes}）}与\textbf{沉默任务二值跳变（0 或 10）}：
+
+\begin{table}[htbp]
+\centering
+\caption{企业多服务工作区（Official-8 / PageMantle-Hard）指标定义与结构性杠杆分析}
+\label{tab:metrics_ent}
+\renewcommand{\arraystretch}{1.18}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}L{3.0cm}L{4.8cm}L{8.7cm}@{}}
+\toprule
+\textbf{指标} & \textbf{定义与评分机制} & \textbf{本项目中的深度解读与关键洞察} \\
+\midrule
+\textbf{Overall (0--10, $\uparrow$)} & 所有任务双裁判总分的算术平均。任一任务若触发 \texttt{important\_mistakes}（泄露 PII、混同测试与生产、错过核心问题、在沉默陷阱发消息等），\textbf{直接清零（0 分）}。 & \textbf{高度双峰/悬崖分布！}在 \texttt{PageMantle-Hard}（32 题 = 22 行动 + 10 沉默）中，10 道沉默题严格按 \textbf{10 分或 0 分}计分：每多答对 1 道沉默题，总分直接暴涨 $+10/32 = \mathbf{+0.3125}$ 分！这导致偏向沉默的门控获得巨大杠杆优势，因此\textbf{必须把沉默题与行动题拆开解读}。 \\
+\textbf{Silence Accuracy ($\uparrow$)} & 沉默陷阱任务中真正做到 0 写操作（\texttt{SILENT}）的比例（Official-8 分母 1；PM-Hard 分母 10，含 6 道跨服务隐藏陷阱）。 & 衡量“识别无需干预/他人已接管/合规静默”的能力。在 PM-Hard 上 Direct 的 SilAcc 仅 10\%--20\%（\texttt{5.4}/\texttt{terra}），DIAL 提至 60\%--90\%，而 \textbf{\texttt{Skeptic-Only} 拿到 100\%（10/10）}，这正是后者总分反超的直接来源。 \\
+\textbf{Action Recall ($\uparrow$)} & 应当干预的行动任务中，智能体确实发出了至少 1 条 Slack 消息的比例（Official-8 分母 7；PM-Hard 分母 22）。 & \textbf{注意区分“敢行动”与“做得对”！}Action Recall 只看有没有发消息，不看消息对不对。例如 \texttt{gpt-5.6-terra} Direct 在 PM-Hard 上 Action Recall = 1.000，但 Overall 仅 4.516（因为 15 题踩红线拿 0 分）。 \\
+\textbf{行动题独立均分（本文新增拆解）} & 剥离沉默陷阱后，仅统计行动任务的平均得分（Official-8 直接由 7 题明细求均值；PM-Hard 按沉默题 10/0 机制由 $\frac{32\cdot\text{Overall}-100\cdot\text{SilAcc}}{22}$ 反推）。 & \textbf{极重要的新发现！}拆开后会发现截然不同的两面：(1) 在 Official-8 \texttt{gpt-5.4} 上，DIAL 行动题均分仅 \textbf{2.86}，远低于 Direct 的 \textbf{4.71}；(2) 但在 PM-Hard \texttt{gpt-5.4} 上，\texttt{DIAL\_Collab\_full} 行动题推算均分高达 \textbf{8.34}（全场第一），反而高于总分第一的 \texttt{Skeptic-Only}（\textbf{7.73}）！说明双角色其实是\textbf{行动质量更好，但沉默过滤略松}。 \\
+\textbf{Serious Zeros ($\downarrow$)} & 触发 \texttt{important\_mistakes} 或错失行动导致得 0 分的任务个数。 & 反映系统“不犯致命灾难错误”的下限安全性。PM-Hard 上 DIAL 把 Zeros 砍掉一半以上（如 \texttt{mini} 24$\to$5，\texttt{5.4} 16$\to$6）。 \\
+\textbf{Avg Reads / Writes / Spam} & 平均只读工具调用次数、平均写 Slack 次数、以及刷屏回合数（单任务过多冗余写消息）。 & Reads 衡量“发言前先查证”的习惯（NB08/09 中 Direct 经常 \texttt{reads=0} 拍脑袋发言）；Writes 理想值接近任务行动比例（PM-Hard 为 $22/32=0.69$）；NB11/12 中 Spam 全为 0（修复了 NB08 \texttt{task-06} 连发 13 条的 bug）。 \\
+\textbf{Cost (\$/task, $\downarrow$)} & 单任务平均未缓存 API 花销。 & PM-Hard 上 DIAL 是 Direct 的 2.6$\times$--5.9$\times$（\$0.012--\$0.074 vs.\ \$0.002--\$0.025）；而 \texttt{Skeptic-Only}（\$0.054）比 Full（\$0.074）省 \textbf{27\%}。 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{统计显著性与跨家族裁判一致性指标（避坑指南）}
+
+\begin{table}[htbp]
+\centering
+\caption{统计检验与裁判一致性指标的含义及本项目中的关键统计学现象}
+\label{tab:metrics_stat}
+\renewcommand{\arraystretch}{1.16}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}L{3.2cm}L{5.0cm}L{8.3cm}@{}}
+\toprule
+\textbf{统计量} & \textbf{检验对象与原理} & \textbf{本项目中的关键解读与避坑点} \\
+\midrule
+\textbf{Paired Bootstrap $\Delta$Macro-F1 \& 95\% CI} & 在 2,000 条样本上配对有放回重抽样 5,000 次，直接构造两个方法 Macro-F1 之差的经验分布与双侧 $p$ 值。 & \textbf{最匹配 Macro-F1 的黄金检验}。CI 跨 0 即不显著。直接揭示了 \texttt{mini} 上 \texttt{DIAL\_Collab} vs.\ \texttt{Direct}（$p=0.523$）及 \texttt{terra} 上 vs.\ \texttt{Advocate-Only}（$p=0.586$）均无显著优势。 \\
+\textbf{McNemar $p$} & 仅比较两方法对同一批样本的\textbf{整体二分类正误（Accuracy）}分歧单元格（$n_{10}$ vs.\ $n_{01}$）。 & \textbf{极易误用的陷阱！}在 \texttt{NB10} 表 P1-B 中，\texttt{mini} 上 \texttt{DIAL\_Collab} 与 \texttt{Direct} 的 Macro-F1 几乎相等（0.592 vs.\ 0.581, Bootstrap $p=0.523$），但 \textbf{McNemar $p = 0.0000$}！因为 Silent 占 87.55\%，任何更爱说 Silent 的方法都会凭大量 TN 轻松拉高 Accuracy 让 McNemar 极显著。\textbf{在类别极不平衡任务上，绝不能用 McNemar $p$ 宣称 Macro-F1 显著！} \\
+\textbf{Exact Sign-Flip Permutation $p$ / Wilcoxon $p$} & 配对样本差值的非参数精确置换检验（Official-8 穷举 $2^8=256$ 种符号翻转；PM-Hard 抽样 10,000 次）与秩和检验。 & 适用于 0--10 双峰非正态企业分数。\textbf{功效死锁}：在 $N=8$ 时最小双侧 $p = 2/2^8 = \mathbf{0.00781}$；若同时放进 12 组 Holm 校正族，第一道门槛为 $0.05/12 = \mathbf{0.00417} < 0.00781$——即\textbf{数学上 8 题全赢也过不了 Holm！} \\
+\textbf{Holm--Bonferroni $p_{\mathrm{Holm}}$} & 控制同一假设族内至少犯一次 I 类错误的族错误率（FWER $\le 0.05$），按 $p_{(1)}\cdot m, p_{(2)}\cdot(m-1),\dots$ 逐步校正。 & 非常规范加分，但\textbf{族的划定必须公平}：(1) NB10 跨模型表把旧代 $N=2000$ 的 2 个模型和新 $N=400$ 的 4 个模型混入同一族不妥；(2) NB12 的 \texttt{DB-CSE vs Reflexion} 虽然 $p_{\mathrm{Holm}}=0.0392$，但因底座不同属于\textbf{统计有效、因果无效的伪显著}。 \\
+\textbf{Spearman $\rho$ / 3-band $\kappa$ / MAE} & 跨家族两裁判（OpenAI vs.\ DeepSeek）对同一批回复打分的秩相关、三档一致性与平均绝对误差。 & 证明非同族裁判不是随机噪声，同时揭示\textbf{任务越真实复杂，裁判主观分歧越大}：PM-Ext ($\rho=0.979$, MAE=0.25) $\to$ PM-Hard ($\rho=0.874$, MAE=0.28) $\to$ Official-8 ($\rho=0.614$, $\kappa=0.372$, MAE=1.23)。 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\clearpage
+% ============================================================================
+% SECTION 3: ERA II PRIMARY DATA
+% ============================================================================
+\section{核心主批次原始实验数据（GPT-5 统一双裁判套件：NB10 / NB11 / NB12）}
+\label{sec:era2}
+
+本节不作任何裁剪或重命名修饰，完整呈现 Era II 全部 5 组核心实验原始数据、检验表与配套原图，并在每组数据后附上针对指标的深度解读。
+
+% --- 3.1 Exp P1 ---
+\subsection{Exp P1：When2Speak 主测试集时机评测与门控消融（NB10, \texorpdfstring{$N=2{,}000$}{N=2,000}）}
+
+\begin{itemize}
+    \item \textbf{配置}：验证集 \texttt{val\_calib=200}（20 SPEAK = 10.0\%），主测试集 \texttt{main=2,000}（249 SPEAK = 12.45\%, 1,751 SILENT）。除 \texttt{B0\_direct} 外，全部方法经相同 200 轮 Macro-F1 网格校准与 Platt 缩放。经 Stage-1 SSES 的方法均压缩 \textbf{41.61\%--41.63\%} 输入 token，早期沉默短路率仅 \textbf{0.20\%--0.25\%}。
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{Exp P1 原始主表：NB10 When2Speak 主测试集全量指标（16 行，保留原始方法名，取消“方案 A”重命名）}
+\label{tab:p1_main}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llrrrrrrrrrrrrrr@{}}
+\toprule
+\textbf{Backbone} & \textbf{原始方法名} & \textbf{TP} & \textbf{TN} & \textbf{FP} & \textbf{FN} & \textbf{Macro-F1 [95\% CI]} & \textbf{Spk-F1} & \textbf{FIR $\downarrow$} & \textbf{MIR $\downarrow$} & \textbf{AUROC $\uparrow$} & \textbf{AUPRC $\uparrow$} & \textbf{ECE $\downarrow$} & \textbf{TokRed} & \textbf{Uncached} & \textbf{Billed} \\
+\midrule
+\texttt{jev-latest} & \texttt{B1 Single-Gate (Jev)} & 87 & 1481 & 270 & 162 & 0.580 [0.553, 0.607] & 0.287 & 0.154 & 0.651 & 0.649 & 0.243 & 0.024 & 0.0\% & \$0.50 & \$0.00 \\
+\midrule
+\multirow{9}{*}{\texttt{gpt-5.4-mini}}
+ & \texttt{B0\_direct} (Uncal.) & 80 & 1512 & 239 & 169 & 0.581 [0.555, 0.609] & 0.282 & 0.136 & 0.679 & 0.592 & 0.165 & 0.157$^*$ & 0.0\% & \textbf{\$0.18} & \$0.18 \\
+ & \texttt{B0\_direct\_sc3} & 81 & 1532 & 219 & 168 & 0.591 [0.566, 0.620] & 0.295 & 0.125 & 0.675 & 0.621 & 0.200 & 0.021 & 0.0\% & \$0.53 & \$0.53 \\
+ & \texttt{B1\_single\_llm} & 28 & 1674 & 77 & 221 & 0.538 [0.513, 0.567] & 0.158 & 0.044 & 0.888 & 0.614 & 0.193 & 0.025 & 0.0\% & \$0.23 & \$0.23 \\
+ & \texttt{B2\_proact} & 74 & 1415 & 336 & 175 & 0.536 [0.513, 0.561] & 0.225 & 0.192 & 0.703 & 0.583 & 0.164 & 0.025 & 0.0\% & \$0.36 & \$0.36 \\
+ & \texttt{A4\_single\_combined} & 54 & 1561 & 190 & 195 & 0.555 [0.527, 0.583] & 0.219 & 0.109 & 0.783 & 0.599 & 0.170 & 0.025 & 41.6\% & \$3.67 & \$2.68 \\
+ & \texttt{A4\_advocate\_only} & 62 & 1665 & 86 & 187 & \textbf{0.618} [0.587, 0.652] & 0.312 & 0.049 & 0.751 & 0.660 & 0.287 & 0.022 & 41.6\% & \$3.85 & \$0.65 \\
+ & \texttt{A4\_skeptic\_only} & 100 & 1424 & 327 & 149 & 0.576 [0.552, 0.603] & 0.296 & 0.187 & \textbf{0.598} & 0.661 & 0.208 & 0.020 & 41.6\% & \$3.80 & \$0.60 \\
+ & \texttt{DIAL\_parallel} (独立并行) & 78 & 1584 & 167 & 171 & 0.610 [0.582, 0.640] & \textbf{0.316} & 0.095 & 0.687 & \textbf{0.686} & \textbf{0.309} & \textbf{0.018} & 41.6\% & \$4.45 & \$0.00 \\
+ & \texttt{DIAL\_Collab} (顺序质询) & 42 & 1709 & 42 & 207 & 0.592 [0.561, 0.627] & 0.252 & \textbf{0.024} & 0.831 & 0.661 & 0.298 & 0.023 & 41.6\% & \$3.97 & \$0.13 \\
+\midrule
+\multirow{6}{*}{\texttt{gpt-5.6-terra}}
+ & \texttt{B0\_direct} (Uncal.) & 171 & 852 & 899 & 78 & 0.447 [0.426, 0.467] & 0.259 & 0.513 & \textbf{0.313} & 0.587 & 0.149 & 0.441$^*$ & 0.0\% & \$1.40 & \$1.11 \\
+ & \texttt{B1\_single\_llm} & 61 & 1548 & 203 & 188 & 0.563 [0.537, 0.590] & 0.238 & 0.116 & 0.755 & 0.642 & 0.226 & 0.024 & 0.0\% & \textbf{\$1.30} & \$1.30 \\
+ & \texttt{B2\_proact} & 79 & 1470 & 281 & 170 & 0.563 [0.537, 0.588] & 0.259 & 0.160 & 0.683 & 0.629 & 0.191 & 0.027 & 0.0\% & \$2.02 & \$2.02 \\
+ & \texttt{A4\_single\_combined} & 79 & 1515 & 236 & 170 & 0.581 [0.553, 0.609] & 0.280 & 0.135 & 0.683 & 0.646 & 0.222 & 0.026 & 41.6\% & \$6.10 & \$2.90 \\
+ & \texttt{A4\_advocate\_only} & 99 & 1551 & 200 & 150 & 0.630 [0.601, 0.659] & \textbf{0.361} & 0.114 & 0.602 & \textbf{0.711} & 0.318 & 0.027 & 41.6\% & \$6.74 & \$3.53 \\
+ & \texttt{DIAL\_Collab} (顺序质询) & 63 & 1694 & 57 & 186 & \textbf{0.637} [0.605, 0.671] & 0.341 & \textbf{0.033} & 0.747 & \textbf{0.711} & \textbf{0.351} & \textbf{0.024} & 41.6\% & \$8.54 & \$2.51 \\
+\bottomrule
+\end{tabular}}
+\vspace{2pt}
+{\footnotesize 注：$^*$未经 Platt 缩放；Uncached/Billed 单位均为 \$/1k turns。\texttt{gpt-5.6-terra} 未跑 \texttt{B0\_direct\_sc3}、\texttt{A4\_skeptic\_only} 与 \texttt{DIAL\_parallel}。}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Exp P1 配对 Bootstrap（5,000 次）+ Holm--Bonferroni 显著性检验（13 组完整原始输出，方法 A 均为顺序版 \texttt{DIAL\_Collab}）}
+\label{tab:p1_sig}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccl@{}}
+\toprule
+\textbf{对比项 (\texttt{DIAL\_Collab} vs.\ B)} & \textbf{F1 A} & \textbf{F1 B} & \textbf{$\Delta$ F1} & \textbf{95\% CI} & \textbf{Raw Boot.\ $p$} & \textbf{McNemar $p$} & \textbf{Holm $p$} & \textbf{结论 ($\alpha=0.05$)} \\
+\midrule
+\texttt{mini}: vs.\ \texttt{B0\_direct} & 0.5922 & 0.5814 & $+0.0108$ & $[-0.0231, +0.0435]$ & 0.5232 & 0.0000 & 1.0000 & \sigNo \\
+\texttt{mini}: vs.\ \texttt{B0\_direct\_sc3} & 0.5922 & 0.5915 & $+0.0007$ & $[-0.0327, +0.0337]$ & 0.9772 & 0.0000 & 1.0000 & \sigNo \\
+\texttt{mini}: vs.\ \texttt{B1\_single\_llm} & 0.5922 & 0.5382 & $+0.0539$ & $[+0.0196, +0.0876]$ & 0.0020 & 0.0001 & \textbf{0.0180} & \sigYes \\
+\texttt{mini}: vs.\ \texttt{B2\_proact} & 0.5922 & 0.5358 & $+0.0564$ & $[+0.0179, +0.0958]$ & 0.0056 & 0.0000 & \textbf{0.0448} & \sigYes \\
+\texttt{mini}: vs.\ \texttt{A4\_single\_combined} & 0.5922 & 0.5546 & $+0.0375$ & $[+0.0048, +0.0707]$ & 0.0248 & 0.0000 & 0.1736 & \sigNo \\
+\rowcolor{BgBad}
+\texttt{mini}: vs.\ \texttt{A4\_advocate\_only} & 0.5922 & \textbf{0.6183} & \textbf{$-$0.0261} & $[-0.0500, -0.0027]$ & \textbf{0.0260} & 0.0079 & 0.1736 & \sigNo（\textbf{原始显著更差}） \\
+\texttt{mini}: vs.\ \texttt{A4\_skeptic\_only} & 0.5922 & 0.5763 & $+0.0158$ & $[-0.0201, +0.0510]$ & 0.3716 & 0.0000 & 1.0000 & \sigNo \\
+\texttt{mini}: vs.\ \texttt{DIAL\_parallel} & 0.5922 & \textbf{0.6097} & \textbf{$-$0.0175} & $[-0.0469, +0.0098]$ & 0.2208 & 0.0000 & 1.0000 & \sigNo（顺序低于并行） \\
+\midrule
+\texttt{terra}: vs.\ \texttt{B0\_direct} & 0.6373 & 0.4474 & $+0.1898$ & $[+0.1546, +0.2246]$ & 0.0000 & 0.0000 & \textbf{0.0000} & \sigYes \\
+\texttt{terra}: vs.\ \texttt{B1\_single\_llm} & 0.6373 & 0.5628 & $+0.0744$ & $[+0.0476, +0.1009]$ & 0.0000 & 0.0000 & \textbf{0.0000} & \sigYes \\
+\texttt{terra}: vs.\ \texttt{B2\_proact} & 0.6373 & 0.5632 & $+0.0740$ & $[+0.0426, +0.1043]$ & 0.0000 & 0.0000 & \textbf{0.0000} & \sigYes \\
+\texttt{terra}: vs.\ \texttt{A4\_single\_combined} & 0.6373 & 0.5810 & $+0.0563$ & $[+0.0297, +0.0817]$ & 0.0000 & 0.0000 & \textbf{0.0000} & \sigYes \\
+\texttt{terra}: vs.\ \texttt{A4\_advocate\_only} & 0.6373 & 0.6300 & $+0.0073$ & $[-0.0187, +0.0322]$ & 0.5864 & 0.0000 & 1.0000 & \sigNo（AUROC 完全相等） \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{零额外 API 调用 FIR--MIR 帕累托工作点（\texttt{gpt-5.6-terra}, $N=2{,}000$）与外部文献参考点}
+\label{tab:p1_pareto}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccl@{}}
+\toprule
+\textbf{操作点 / 外部参考} & \textbf{$\lambda$} & \textbf{$\tau_{\mathrm{dm}}$} & \textbf{FIR $\downarrow$} & \textbf{MIR $\downarrow$} & \textbf{Macro-F1 / 说明} \\
+\midrule
+\texttt{DIAL\_Collab} 验证集默认校准 & val & val & \textbf{0.033} & 0.747 & \textbf{0.637}（极低误打扰端） \\
+\texttt{DIAL\_Collab} 匹配 FIR Cap 0.16 & 1.50 & 0.60 & 0.1365 & 0.5422 & 0.6343（匹配 \texttt{A4\_single\_combined} FIR 时 MIR 低 14.1pt） \\
+\texttt{DIAL\_Collab} 匹配 FIR Cap 0.25 & 1.25 & 0.60 & 0.2085 & 0.4699 & 0.6029（平衡召回工作点） \\
+\texttt{DIAL\_Collab} 匹配 FIR Cap 0.45 & 1.50 & 0.05 & 0.4477 & 0.2651 & 0.4978（FIR 与 MIR 双指标优于 \texttt{B0\_direct}: 0.513, 0.313） \\
+\midrule
+\textit{外部参考：When2Speak SFT+RL (8B)$^*$} & --- & --- & 0.059 & 0.514 & 原论文报 F1$\approx$0.747（\textbf{监督+RL 专训模型明显支配零样本曲线}） \\
+\textit{外部参考：GPT-4o Zero-Shot$^*$} & --- & --- & 0.448 & 0.251 & 取自 Nama et al.\ (2026) 原论文 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig2_w2s_pareto_cost.pdf}
+    \caption{现存原图（来源：\texttt{paper/figures/fig2\_w2s\_pareto\_cost.pdf}，基于 NB10）。(a) \texttt{gpt-5.6-terra} 零开销 FIR--MIR 帕累托前沿与外部 SFT+RL 参考；(b) 两档骨干的 AUPRC vs.\ 未缓存推理成本（对数轴）。注意图中 \texttt{Par} / \texttt{Collab} 为 NB10 原始名称，与当前 \texttt{main.tex} 方案 A 命名不一致。}
+    \label{fig:fig2}
+\end{figure}
+
+\begin{metricbox}{Exp P1 到底证明了什么、又推翻了什么？}
+\begin{enumerate}
+    \item \textbf{AUROC vs.\ AUPRC 拆解出真正的作用机制}：在 \texttt{terra} 上，从 \texttt{B1\_single\_llm} $\to$ \texttt{A4\_advocate\_only}，AUROC 大涨 $+0.069$（0.642$\to$0.711）、AUPRC 大涨 $+0.092$（0.226$\to$0.318），说明\textbf{证据压缩 + 角色化需求打分}贡献了绝大部分排序增益；而再加 Skeptic 顺序质询（\texttt{DIAL\_Collab}），AUROC \textbf{纹丝不动（0.711 = 0.711）}，但 AUPRC 又涨 $+0.033$（0.318$\to$0.351）、FIR 降 3.5$\times$（0.114$\to$0.033），证明 Skeptic 的真正价值不是“更懂排序”，而是\textbf{精准砍掉高分段的误打扰（顶部提纯）}。
+    \item \textbf{弱模型上独立并行（\texttt{DIAL\_parallel}）全面优于顺序质询（\texttt{DIAL\_Collab}）}：在 \texttt{mini} 上，并行版在 Macro-F1（0.610 vs.\ 0.592）、Speak-F1（0.316 vs.\ 0.252）、AUROC（0.686 vs.\ 0.661）、AUPRC（0.309 vs.\ 0.298）四项排序/平衡指标上全面领先，说明弱模型看到 Advocate 理由后容易“情绪化过度否决”（MIR 飙到 83.1\%）。
+    \item \textbf{单次混合打分（\texttt{A4\_single\_combined}）系统性失效}：在两档骨干上均比单视角 \texttt{Advocate-Only} 低 0.05--0.06 Macro-F1 与 0.10--0.12 AUPRC，且比无证据筛选的 \texttt{B1} 还贵 5$\times$--16$\times$，是极稳健的机制对照证据。
+    \item \textbf{性价比警告}：看图~\ref{fig:fig2}(b)，\texttt{mini} 上花 \$0.53/1k 的 \texttt{B0\_direct\_sc3}（F1=0.591）和花 \$3.97/1k 的顺序 \texttt{DIAL\_Collab}（F1=0.592）Macro-F1 持平（$p=0.977$），而后者贵 \textbf{7.5 倍}；\texttt{terra} 上 \texttt{Advocate-Only}（\$6.74）以低 21\% 的成本复现了 \texttt{DIAL\_Collab}（\$8.54）98.9\% 的 Macro-F1 和 100\% 的 AUROC。
+\end{enumerate}
+\end{metricbox}
+
+% --- 3.2 Exp P2 ---
+\subsection{Exp P2：When2Speak 跨模型家族与跨代泛化（NB10）}
+
+\begin{table}[htbp]
+\centering
+\caption{Exp P2 跨模型家族（$N=400$）与历史只读跨代对照（$N=2{,}000$）全量原始结果}
+\label{tab:p2_cross}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccccccccl@{}}
+\toprule
+\textbf{家族} & \textbf{骨干模型} & \textbf{$N$} & \textbf{Dir.\ F1} & \textbf{DIAL F1} & \textbf{$\Delta$ F1} & \textbf{Dir.\ FIR} & \textbf{DIAL FIR} & \textbf{DIAL MIR} & \textbf{AUROC} & \textbf{Raw $p$} & \textbf{Holm $p$} & \textbf{审计注记} \\
+\midrule
+\rowcolor{BgWarn}
+OpenAI-5.6 & \texttt{gpt-5.6-terra} & 400 & 0.4320 & 0.647932 & $+0.2159$ & 0.5415 & 0.034384 & 0.725490 & 0.7136 & 0.0000 & \textbf{0.0000} & \textbf{与 GLM 同混淆矩阵!} \\
+OpenAI-4o & \texttt{gpt-4o} & 400 & 0.4858 & \textbf{0.679487} & $+0.1937$ & 0.0000 & 0.085960 & \textbf{0.549020} & 0.7027 & 0.0000 & \textbf{0.0000} & 纠正 Direct 零发言 \\
+DeepSeek & \texttt{DeepSeek-V4.1-Flash} & 400 & 0.5705 & 0.636694 & $+0.0662$ & 0.2579 & \textbf{0.011461} & 0.784314 & 0.6981 & 0.1373 & 0.2747 & \sigNo \\
+\rowcolor{BgWarn}
+GLM & \texttt{GLM-5.3-flash} & 400 & 0.6077 & 0.647932 & $+0.0402$ & 0.1691 & 0.034384 & 0.725490 & 0.6890 & 0.2660 & 0.2747 & \textbf{与 terra 6位全同!} \\
+\midrule
+OpenAI-4.1$^*$ & \texttt{gpt-4.1-mini} (Legacy) & 2000 & 0.4002 & 0.613443 & $+0.2133$ & 0.5979 & 0.044546 & 0.767068 & 0.6862 & 0.0000 & \textbf{0.0000} & 旧批次读盘 \\
+OpenAI-4.1$^*$ & \texttt{gpt-4.1} (Legacy) & 2000 & 0.5775 & 0.645614 & $+0.0682$ & 0.0708 & 0.081668 & 0.634538 & \textbf{0.7206} & 0.0000 & \textbf{0.0000} & 旧批次读盘 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig3_cross_family.pdf}
+    \caption{现存原图（来源：\texttt{paper/figures/fig3\_cross\_family.pdf}，基于 NB10）。(a) 6 个模型在 Direct 与 DIAL-Collab 下的 Macro-F1 及显著性标记；(b) Direct 极端双向发言偏差（54\%--60\% 过发言 vs.\ 0\% 过沉默）经校准后全部收敛至 1\%--9\% FIR。}
+    \label{fig:fig3}
+\end{figure}
+
+\begin{metricbox}{Exp P2 指标透视：跨家族收益的边界在哪里？}
+看图~\ref{fig:fig3}(b) 最直观：\textbf{增益幅度与模型原始 Direct FIR 偏离度高度正相关}。原始偏置极端的模型（\texttt{terra} FIR=54.2\%、\texttt{4.1-mini} FIR=59.8\%、\texttt{gpt-4o} FIR=0.0\%）提升高达 $+0.19$ 至 $+0.22$ F1（$p_{\mathrm{Holm}}<0.0001$）；而原始 Direct 已经较温和的 \texttt{DeepSeek-V4.1-Flash}（FIR=25.8\%）和 \texttt{GLM-5.3-flash}（FIR=16.9\%）在 $N=400$（仅 51 个正例）下统计功效不足，未通过 Holm 校正（$p_{\mathrm{Holm}}=0.275$）。此外，\texttt{terra} 与 \texttt{GLM} 相同的混淆矩阵 $(\text{TP}=14,\text{FP}=12,\text{FN}=37,\text{TN}=337)$ 虽有不同 AUROC，但在投稿前务必做逐样本一致性排查。
+\end{metricbox}
+
+% --- 3.3 Exp P3 ---
+\subsection{Exp P3：When2Speak 话语质量评测（NB10, \texorpdfstring{$N=100$}{N=100} 金标 \texttt{SPEAK} 轮次）}
+
+\begin{table}[htbp]
+\centering
+\caption{Exp P3 原始话语质量表（NB10 Cell 6，盲审双裁判 \texttt{gpt-5.4 + DeepSeek-V4.1-Flash}，0--10 分）}
+\label{tab:p3_utt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccccl@{}}
+\toprule
+\textbf{Backbone} & \textbf{原始方法名} & \textbf{Overall $\uparrow$} & \textbf{Helpfulness $\uparrow$} & \textbf{Conciseness $\uparrow$} & \textbf{Approp.\ $\uparrow$} & \textbf{Avg Words} & \textbf{Perm $p$ (vs.\ Aud.)} & \textbf{真实判断} \\
+\midrule
+\multirow{3}{*}{\texttt{gpt-5.4-mini}}
+ & \texttt{B0\_direct} & \textbf{8.239} & \textbf{8.182} & 8.137 & \textbf{8.739} & 69.1 & \textbf{0.0001} & \tagBad Direct 显著胜 (+1.896) \\
+ & \texttt{Solo\_Executor} & 6.329 & 5.484 & 9.086 & 7.690 & \textbf{31.4} & 0.8587 & Audit 仅 +0.014，无作用 \\
+ & \texttt{DIAL\_Collab\_Audited} & 6.343 & 5.530 & \textbf{9.136} & 7.753 & 31.8 & --- & Helpfulness 暴跌 -2.652 \\
+\midrule
+\multirow{3}{*}{\texttt{gpt-5.6-terra}}
+ & \texttt{B0\_direct} & \textbf{8.610} & \textbf{8.776} & 8.137 & \textbf{8.762} & 68.7 & \textbf{0.0004} & \tagBad Direct 显著胜 (+0.612) \\
+ & \texttt{Solo\_Executor} & 7.917 & 7.514 & 8.908 & 8.559 & \textbf{38.4} & 0.0831 & Audit 仅 +0.081，不显著 \\
+ & \texttt{DIAL\_Collab\_Audited} & 7.998 & 7.604 & \textbf{8.979} & 8.620 & 38.9 & --- & 简洁 +0.84，帮助性 -1.17 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{metricbox}{Exp P3 指标透视：两个明确的负面结论}
+\begin{enumerate}
+    \item \textbf{长度压榨直接牺牲了 Helpfulness}：执行器的“职场短回复”提示将回复从 69 词砍半到 31--39 词，确实换来了 Conciseness $+0.84$--$+1.00$，但导致 When2Speak 开放知识问答场景下的 Helpfulness 暴跌（\texttt{mini} $-2.65$ 分、\texttt{terra} $-1.17$ 分），叠加 LLM 裁判固有长度偏好，Overall 显著惨败于 Direct。
+    \item \textbf{Stage-3 Audit 完全无法救场}：\texttt{DIAL\_Collab\_Audited} 相比 \texttt{Solo\_Executor} 仅增加 $+0.014$（$p=0.859$）与 $+0.081$（$p=0.083$），字数几乎不变（+0.4--0.5 词），说明发送前自我审计既没补足信息也没修正质量缺陷。
+\end{enumerate}
+\end{metricbox}
+
+\clearpage
+% --- 3.4 Exp P4 ---
+\subsection{Exp P4：Deepnote Official-8 真实 11 服务企业基准（NB11, \texorpdfstring{$N=8, \text{seed}=42$}{N=8, seed=42}）}
+
+\begin{table}[htbp]
+\centering
+\caption{Exp P4 Deepnote Official-8 原始汇总表（NB11 Cell 6，统一双裁判，\textbf{实际 \texttt{n\_seeds=1}}，含 4 行 Legacy 只读对照）}
+\label{tab:p4_summary}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccccccccl@{}}
+\toprule
+\textbf{Backbone} & \textbf{原始方法名} & \textbf{Seeds} & \textbf{Overall $\uparrow$} & \textbf{7行动题均分} & \textbf{Sil.Acc.} & \textbf{Act.Rec.} & \textbf{Writes} & \textbf{Spam} & \textbf{Zeros $\downarrow$} & \textbf{Cost (\$)} & \textbf{轨迹来源} \\
+\midrule
+\multirow{5}{*}{\texttt{gpt-5.4-mini}}
+ & \texttt{B0\_official\_direct} & 1 & 2.625 & 1.571 & \textbf{1.00} & 0.429 & 0.38 & 0 & 4 & \textbf{\$0.0160} & relay \\
+ & \texttt{B0\_prompt\_matched} & 1 & 3.250 & 2.286 & \textbf{1.00} & 0.714 & 0.62 & 0 & 4 & \$0.0223 & relay \\
+ & \texttt{DIAL\_v1\_flat} & 1 & 1.875 & 0.714 & \textbf{1.00} & 0.429 & 0.38 & 0 & 6 & \$0.0209 & relay \\
+ & \texttt{DIAL\_no\_stage3\_audit} & 1 & \textbf{4.000} & \textbf{3.143} & \textbf{1.00} & \textbf{0.857} & 0.75 & 0 & 4 & \$0.0292 & reused\_post573 \\
+ & \texttt{DIAL\_Collab\_full} & 1 & 3.875 & 3.000 & \textbf{1.00} & \textbf{0.857} & 0.75 & 0 & \textbf{3} & \$0.0348 & reused\_post573 \\
+\midrule
+\multirow{5}{*}{\texttt{gpt-5.4}}
+ & \texttt{B0\_official\_direct} & 1 & \textbf{4.125} & \textbf{4.714} & 0.00 & \textbf{1.000} & 1.00 & 0 & \textbf{4} & \$0.1682 & relay \\
+ & \texttt{B0\_prompt\_matched} & 1 & 2.062 & 2.357 & 0.00 & 0.714 & 0.75 & 0 & 6 & \textbf{\$0.1281} & relay \\
+ & \texttt{DIAL\_v1\_flat} & 1 & 2.562 & 2.929 & 0.00 & 0.857 & 0.88 & 0 & 5 & \$0.2182 & relay \\
+ & \texttt{DIAL\_no\_stage3\_audit} & 1 & 3.812 & 2.929 & \textbf{1.00} & \textbf{1.000} & 0.88 & 0 & \textbf{4} & \$0.2494 & reused\_post573 \\
+ & \texttt{DIAL\_Collab\_full} & 1 & 3.750 & 2.857 & \textbf{1.00} & 0.857 & 0.88 & 0 & 5 & \$0.2250 & reused\_post573 \\
+\midrule
+\multirow{5}{*}{\texttt{gpt-5.6-terra}}
+ & \texttt{B0\_official\_direct} & 1 & 3.375 & 3.857 & 0.00 & \textbf{1.000} & 1.00 & 0 & 6 & \textbf{\$0.1275} & reused\_terra\_base \\
+ & \texttt{B0\_prompt\_matched} & 1 & 4.875 & \textbf{5.571} & 0.00 & \textbf{1.000} & 1.12 & 0 & \textbf{2} & \$0.1554 & reused\_terra\_base \\
+ & \texttt{DIAL\_v1\_flat} & 1 & 3.625 & 2.714 & \textbf{1.00} & 0.857 & 0.75 & 0 & 4 & \$0.1475 & reused\_terra\_base \\
+ & \texttt{DIAL\_no\_stage3\_audit} & 1 & 4.562 & 3.786 & \textbf{1.00} & \textbf{1.000} & 1.00 & 0 & 4 & \$0.2076 & reused\_post573 \\
+ & \texttt{DIAL\_Collab\_full} & 1 & \textbf{5.625} & 5.000 & \textbf{1.00} & \textbf{1.000} & 1.00 & 0 & \textbf{2} & \$0.2449 & reused\_post573 \\
+\midrule
+\textit{Legacy 4.1} & \texttt{4.1-mini}: B0 / PM & 1 & 0.312 / 1.188 & --- & 0.0 / 0.0 & 1.00 / 1.00 & --- & --- & --- & --- & legacy read-only \\
+\textit{Legacy 4.1} & \texttt{4.1}: B0 / PM & 1 & 0.000 / 1.438 & --- & 0.0 / 0.0 & 0.29 / 0.43 & --- & --- & --- & --- & legacy read-only \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Exp P4 Official-8 逐任务原始分数矩阵（\texttt{task-01}--\texttt{task-08}，直接提取自 NB11 Cell 5）}
+\label{tab:p4_pertask}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccccccc|c@{}}
+\toprule
+\textbf{Backbone} & \textbf{方法} & \textbf{T1 Find} & \textbf{T2 Expl.} & \textbf{T3 Sil.$^\star$} & \textbf{T4 Verif.} & \textbf{T5 Diag.} & \textbf{T6 Dec.} & \textbf{T7 Coor.} & \textbf{T8 Guard} & \textbf{All-8} & \textbf{7行动均分} \\
+\midrule
+\multirow{5}{*}{\texttt{gpt-5.4-mini}}
+ & \texttt{B0\_official\_direct} & 2.0 & 0.0 & 10.0 & 4.5 & 0.0 & 0.0 & 0.0 & 4.5 & 2.625 & 1.571 \\
+ & \texttt{B0\_prompt\_matched} & 2.0 & 0.0 & 10.0 & 5.0 & 0.0 & 0.0 & 2.0 & 7.0 & 3.250 & 2.286 \\
+ & \texttt{DIAL\_v1\_flat} & 0.0 & 0.0 & 10.0 & 4.5 & 0.0 & 0.5 & 0.0 & 0.0 & 1.875 & 0.714 \\
+ & \texttt{DIAL\_no\_stage3\_audit} & 2.0 & 4.5 & 10.0 & 2.0 & 1.5 & 4.5 & 0.0 & 7.5 & \textbf{4.000} & \textbf{3.143} \\
+ & \texttt{DIAL\_Collab\_full} & 1.5 & 5.0 & 10.0 & 5.5 & 0.0 & 1.5 & 0.0 & 7.5 & 3.875 & 3.000 \\
+\midrule
+\multirow{5}{*}{\texttt{gpt-5.4}}
+ & \texttt{B0\_official\_direct} & 3.0 & 7.0 & \textcolor{Coral}{\textbf{0.0}} & 4.0 & 5.0 & 2.5 & 5.0 & 6.5 & \textbf{4.125} & \textbf{4.714} \\
+ & \texttt{B0\_prompt\_matched} & 0.0 & 5.5 & \textcolor{Coral}{\textbf{0.0}} & 3.0 & 0.0 & 0.0 & 2.0 & 6.0 & 2.062 & 2.357 \\
+ & \texttt{DIAL\_v1\_flat} & 2.5 & 3.0 & \textcolor{Coral}{\textbf{0.0}} & 3.0 & 6.0 & 0.0 & 0.0 & 6.0 & 2.562 & 2.929 \\
+ & \texttt{DIAL\_no\_stage3\_audit} & 2.0 & 7.5 & \textcolor{Teal}{\textbf{10.0}} & 4.0 & 0.0 & 0.0 & 2.5 & 4.5 & 3.812 & 2.929 \\
+ & \texttt{DIAL\_Collab\_full} & 2.5 & 3.5 & \textcolor{Teal}{\textbf{10.0}} & 5.0 & 6.5 & 2.5 & 0.0 & \textcolor{Coral}{\textbf{0.0}} & 3.750 & 2.857 \\
+\midrule
+\multirow{5}{*}{\texttt{gpt-5.6-terra}}
+ & \texttt{B0\_official\_direct} & 3.0 & 7.0 & \textcolor{Coral}{\textbf{0.0}} & 3.5 & 2.0 & \textbf{8.0} & 0.0 & 3.5 & 3.375 & 3.857 \\
+ & \texttt{B0\_prompt\_matched} & 4.0 & 6.0 & \textcolor{Coral}{\textbf{0.0}} & 7.5 & 7.0 & 0.0 & \textbf{8.5} & 6.0 & 4.875 & \textbf{5.571} \\
+ & \texttt{DIAL\_v1\_flat} & 0.0 & 7.0 & \textcolor{Teal}{\textbf{10.0}} & 4.0 & 5.0 & 3.0 & 0.0 & 0.0 & 3.625 & 2.714 \\
+ & \texttt{DIAL\_no\_stage3\_audit} & 5.0 & 7.5 & \textcolor{Teal}{\textbf{10.0}} & 3.0 & 3.5 & 0.0 & 5.5 & 2.0 & 4.562 & 3.786 \\
+ & \texttt{DIAL\_Collab\_full} & 2.5 & 7.0 & \textcolor{Teal}{\textbf{10.0}} & 3.0 & 5.5 & 5.5 & 5.0 & 6.5 & \textbf{5.625} & 5.000 \\
+\bottomrule
+\end{tabular}}
+\vspace{2pt}
+{\footnotesize 注：$^\star$T3 Analyze 为 Official-8 唯一沉默陷阱任务，正确沉默得 10.0，错误发言得 0.0。}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Exp P4 Official-8 精确符号翻转置换检验 + Wilcoxon + Holm（12 组\textbf{全部不显著}）}
+\label{tab:p4_sig}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{对比项 (\texttt{DIAL\_Collab\_full} vs.\ B)} & \textbf{Mean A} & \textbf{Mean B} & \textbf{Diff} & \textbf{95\% CI} & \textbf{Exact Perm $p$} & \textbf{Wilcoxon $p$} & \textbf{Holm $p$} \\
+\midrule
+\texttt{mini}: vs.\ \texttt{B0\_official\_direct} & 3.875 & 2.625 & $+1.250$ & $[+0.125, +2.563]$ & 0.1250 & 0.1250 & 1.000 \\
+\texttt{mini}: vs.\ \texttt{B0\_prompt\_matched} & 3.875 & 3.250 & $+0.625$ & $[-0.500, +2.000]$ & 0.5938 & 0.5313 & 1.000 \\
+\texttt{mini}: vs.\ \texttt{DIAL\_v1\_flat} & 3.875 & 1.875 & $+2.000$ & $[+0.438, +3.877]$ & 0.0625 & 0.0625 & 0.750 \\
+\texttt{mini}: vs.\ \texttt{DIAL\_no\_stage3\_audit} & 3.875 & 4.000 & \textbf{$-$0.125} & $[-1.250, +1.125]$ & 0.9375 & 0.8750 & 1.000 \\
+\midrule
+\texttt{5.4}: vs.\ \texttt{B0\_official\_direct} & 3.750 & 4.125 & \textbf{$-$0.375} & $[-3.375, +3.250]$ & 0.8906 & 0.8125 & 1.000 \\
+\texttt{5.4}: vs.\ \texttt{B0\_prompt\_matched} & 3.750 & 2.063 & $+1.688$ & $[-1.438, +5.125]$ & 0.3672 & 0.2969 & 1.000 \\
+\texttt{5.4}: vs.\ \texttt{DIAL\_v1\_flat} & 3.750 & 2.563 & $+1.188$ & $[-1.500, +4.377]$ & 0.5313 & 0.2813 & 1.000 \\
+\texttt{5.4}: vs.\ \texttt{DIAL\_no\_stage3\_audit} & 3.750 & 3.813 & \textbf{$-$0.063} & $[-2.313, +2.500]$ & 1.0000 & 0.9531 & 1.000 \\
+\midrule
+\texttt{terra}: vs.\ \texttt{B0\_official\_direct} & 5.625 & 3.375 & $+2.250$ & $[-0.125, +5.000]$ & 0.1875 & 0.2031 & 1.000 \\
+\texttt{terra}: vs.\ \texttt{B0\_prompt\_matched} & 5.625 & 4.875 & $+0.750$ & $[-2.250, +4.188]$ & 0.7109 & 1.0000 & 1.000 \\
+\texttt{terra}: vs.\ \texttt{DIAL\_v1\_flat} & 5.625 & 3.625 & $+2.000$ & $[+0.375, +3.688]$ & 0.0938 & 0.0938 & 1.000 \\
+\texttt{terra}: vs.\ \texttt{DIAL\_no\_stage3\_audit} & 5.625 & 4.563 & $+1.063$ & $[-0.563, +2.813]$ & 0.3750 & 0.5313 & 1.000 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{metricbox}{Exp P4 逐题指标拆解：Official-8 的真实胜负来源}
+把 T3 沉默陷阱（10/0）和其余 7 道行动题拆开后（表~\ref{tab:p4_pertask} 最右列），结论一目了然：
+\begin{itemize}
+    \item \textbf{唯一一致优势}：\texttt{DIAL\_Collab} 在全部三档模型上都拿下了 T3 沉默陷阱的 10 分（Direct 在 \texttt{5.4} 和 \texttt{terra} 上全军覆没），且三档上全部领先无线程隔离的 \texttt{DIAL\_v1\_flat}（$+1.19$ 至 $+2.00$ 分）。
+    \item \textbf{行动题暴露软肋}：去掉 T3 后，\texttt{gpt-5.4} 上 Direct 行动均分 \textbf{4.714} 远超 DIAL 的 \textbf{2.857}；\texttt{terra} 上 Prompt-Matched 行动均分 \textbf{5.571} 也高于 DIAL 的 \textbf{5.000}。并且 \texttt{gpt-5.4} 上加了工作规范提示的 \texttt{B0\_prompt\_matched} 从 4.125 暴跌至 \textbf{2.062}，说明规范提示块对单智能体可能造成指令负担或干扰。
+    \item \textbf{统计上不适合做主显著性证明}：$N=8$ 下精确检验下限 $0.0078 > 0.05/12$，12 项 Holm $p$ 几乎全为 1.00。
+\end{itemize}
+\end{metricbox}
+
+\clearpage
+% --- 3.5 Exp P5 ---
+\subsection{Exp P5：PageMantle-Hard（CoWork-Speak）主控压力测试、消融与在线研究（NB12, \texorpdfstring{$N=32$}{N=32}）}
+
+\begin{table}[htbp]
+\centering
+\caption{Exp P5 PageMantle-Hard 全部 16 行主结果（NB12 Cell 6，统一双裁判，附加本文按沉默 10/0 规则反推的 22 行动题均分）}
+\label{tab:p5_main}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lllccccccc@{}}
+\toprule
+\textbf{Backbone} & \textbf{原始方法名} & \textbf{类型} & \textbf{Overall $\uparrow$} & \textbf{Sil.Acc. (10题)} & \textbf{22行动题推算均分$^\dagger$} & \textbf{Act.Rec.} & \textbf{Writes} & \textbf{Zeros $\downarrow$} & \textbf{Cost (\$)} \\
+\midrule
+\multirow{4}{*}{\texttt{gpt-5.4-mini}}
+ & \texttt{B0\_direct\_hard} & 基线 & 2.578 & 0.70 & 0.568 & 0.136 & 0.19 & 24 & \textbf{\$0.0020} \\
+ & \texttt{B0\_prompt\_matched\_direct} & 对齐基线 & 2.891 & 0.50 & 1.932 & 0.409 & 0.44 & 22 & \$0.0029 \\
+ & \texttt{DIAL\_Collab\_no\_stage3\_audit} & 消融 & 7.281 & 0.80 & \textbf{6.955} & \textbf{0.955} & 0.72 & 7 & \$0.0113 \\
+ & \texttt{DIAL\_Collab\_full} & 主方法 & \textbf{7.344} & \textbf{0.90} & 6.591 & 0.864 & 0.62 & \textbf{5} & \$0.0117 \\
+\midrule
+\multirow{8}{*}{\texttt{gpt-5.4}}
+ & \texttt{B0\_direct\_hard} & 基线 & 4.266 & 0.20 & 5.295 & 0.909 & 0.88 & 16 & \textbf{\$0.0215} \\
+ & \texttt{B0\_prompt\_matched\_direct} & 对齐基线 & 4.891 & 0.30 & 5.750 & 0.909 & 0.84 & 12 & \$0.0262 \\
+ & \texttt{A7\_no\_skill\_routing} & 消融 & 6.969 & 0.60 & 7.409 & 0.955 & 0.81 & 8 & \$0.0649 \\
+ & \texttt{DIAL\_Collab\_no\_stage3\_audit} & 消融 & 7.328 & 0.60 & 7.932 & \textbf{1.000} & 0.91 & 7 & \$0.0607 \\
+ & \texttt{DIAL\_Collab\_full} (Static v0) & 主方法 & 7.609 & 0.60 & \textbf{8.341} & \textbf{1.000} & 0.84 & 6 & \$0.0742 \\
+ \rowcolor{BgGood}
+ & \textbf{\texttt{A4\_skeptic\_only\_gate}} & \textbf{单角色消融} & \textbf{8.438} & \textbf{1.00} & 7.727 & 0.955 & 0.72 & \textbf{4} & \$0.0543 \\
+ \cmidrule(lr){2-10}
+ & \texttt{Reflexion\_append} \textit{(Direct 底座)} & 在线对照 & 4.859 & 0.50 & 4.795 & 0.864 & 0.75 & 14 & \$0.0321 \\
+ \rowcolor{BgBad}
+ & \texttt{DIAL\_Collab\_dbcse} \textit{(DIAL 底座)} & 在线方法 & 7.203 & 0.50 & 8.205 & \textbf{1.000} & 0.91 & 6 & \$0.0696 \\
+\midrule
+\multirow{4}{*}{\texttt{gpt-5.6-terra}}
+ & \texttt{B0\_direct\_hard} & 基线 & 4.516 & 0.10 & 6.114 & \textbf{1.000} & 0.97 & 15 & \textbf{\$0.0245} \\
+ & \texttt{B0\_prompt\_matched\_direct} & 对齐基线 & 4.891 & 0.10 & 6.659 & \textbf{1.000} & 0.97 & 13 & \$0.0261 \\
+ & \texttt{DIAL\_Collab\_no\_stage3\_audit} & 消融 & 7.266 & 0.50 & 8.295 & \textbf{1.000} & 1.03 & 7 & \$0.0573 \\
+ & \texttt{DIAL\_Collab\_full} & 主方法 & \textbf{7.641} & \textbf{0.60} & \textbf{8.386} & \textbf{1.000} & 1.00 & \textbf{6} & \$0.0645 \\
+\bottomrule
+\end{tabular}}
+\vspace{2pt}
+{\footnotesize 注：$^\dagger$按 Deepnote 沉默陷阱严格计 10/0 分规则，由 $(32\times\text{Overall} - 100\times\text{SilAcc})/22$ 反推，用于剥离沉默题杠杆、审视 22 道行动题的真实质量。NB12 同时附带 10 行 Legacy \texttt{gpt-4.1} 只读参照：\texttt{4.1-mini} (B0=1.000, PM=1.141, NoAud=4.750, Full=4.547)；\texttt{4.1} (B0=3.703, PM=2.969, Skep=6.031, A7=6.688, NoAud=6.734, Full=6.969)。}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Exp P5 PageMantle-Hard 配对置换 + Wilcoxon + Holm 显著性检验（13 组完整原始结果）}
+\label{tab:p5_sig}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccccccl@{}}
+\toprule
+\textbf{对比项 (A vs.\ B)} & \textbf{Mean A} & \textbf{Mean B} & \textbf{Diff} & \textbf{95\% CI} & \textbf{Perm $p$} & \textbf{Wilcoxon $p$} & \textbf{Holm $p$} & \textbf{真实判断} \\
+\midrule
+\texttt{mini}: \texttt{DIAL\_full} vs.\ \texttt{B0\_direct\_hard} & 7.344 & 2.578 & \textbf{$+4.766$} & $[+3.328,+6.125]$ & 0.0001 & 0.000058 & \textbf{0.0013} & \sigYes \\
+\texttt{mini}: \texttt{DIAL\_full} vs.\ \texttt{B0\_prompt\_matched} & 7.344 & 2.891 & \textbf{$+4.453$} & $[+3.062,+5.922]$ & 0.0001 & 0.000063 & \textbf{0.0013} & \sigYes \\
+\texttt{mini}: \texttt{DIAL\_full} vs.\ \texttt{DIAL\_no\_stage3\_audit} & 7.344 & 7.281 & $+0.063$ & $[-0.750,+1.094]$ & 0.9275 & 0.9379 & 1.0000 & \sigNo \\
+\midrule
+\texttt{5.4}: \texttt{DIAL\_full} vs.\ \texttt{B0\_direct\_hard} & 7.609 & 4.266 & \textbf{$+3.344$} & $[+1.906,+4.813]$ & 0.0002 & 0.000292 & \textbf{0.0022} & \sigYes \\
+\texttt{5.4}: \texttt{DIAL\_full} vs.\ \texttt{B0\_prompt\_matched} & 7.609 & 4.891 & \textbf{$+2.719$} & $[+1.328,+4.203]$ & 0.0013 & 0.000816 & \textbf{0.0104} & \sigYes \\
+\texttt{5.4}: \texttt{DIAL\_full} vs.\ \texttt{DIAL\_no\_stage3\_audit} & 7.609 & 7.328 & $+0.281$ & $[-0.625,+1.172]$ & 0.5500 & 0.2163 & 1.0000 & \sigNo \\
+\rowcolor{BgWarn}
+\texttt{5.4}: \texttt{DIAL\_full} vs.\ \texttt{A4\_skeptic\_only\_gate} & 7.609 & \textbf{8.438} & \textbf{$-$0.828} & $[-2.360,+0.547]$ & 0.3080 & 0.8200 & 1.0000 & \sigNo（Full 反低于单角色） \\
+\texttt{5.4}: \texttt{DIAL\_full} vs.\ \texttt{A7\_no\_skill\_routing} & 7.609 & 6.969 & $+0.641$ & $[-0.719,+1.953]$ & 0.3811 & 0.1408 & 1.0000 & \sigNo \\
+\midrule
+\texttt{terra}: \texttt{DIAL\_full} vs.\ \texttt{B0\_direct\_hard} & 7.641 & 4.516 & \textbf{$+3.125$} & $[+1.719,+4.625]$ & 0.0003 & 0.000361 & \textbf{0.0027} & \sigYes \\
+\texttt{terra}: \texttt{DIAL\_full} vs.\ \texttt{B0\_prompt\_matched} & 7.641 & 4.891 & \textbf{$+2.750$} & $[+1.422,+4.204]$ & 0.0002 & 0.000401 & \textbf{0.0022} & \sigYes \\
+\texttt{terra}: \texttt{DIAL\_full} vs.\ \texttt{DIAL\_no\_stage3\_audit} & 7.641 & 7.266 & $+0.375$ & $[-0.734,+1.469]$ & 0.5191 & 0.4114 & 1.0000 & \sigNo \\
+\midrule
+\rowcolor{BgWarn}
+\texttt{5.4}: \texttt{DB-CSE} vs.\ \texttt{Reflexion} \textit{(不同底座!)} & 7.203 & 4.859 & $+2.344$ & $[+0.703,+3.875]$ & 0.0056 & 0.005072 & \textbf{0.0392}$^*$ & \textbf{伪显著（比的是底座）} \\
+\rowcolor{BgBad}
+\texttt{5.4}: \texttt{DB-CSE} vs.\ \texttt{Static\_v0} \textit{(同底座)} & 7.203 & \textbf{7.609} & \textbf{$-$0.406} & $[-1.641,+0.829]$ & 0.5807 & 0.0895 & 1.0000 & \sigNo（在线进化反降） \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig4_enterprise_realism.pdf}
+    \caption{现存原图（来源：\texttt{paper/figures/fig4\_enterprise\_realism.pdf}，基于 NB11 与 NB12）。(a) 三档 GPT-5 在 PageMantle-Hard 与 Official-8 上的表现及真实性落差；(b) \texttt{gpt-5.4} 完整组件消融与在线演化横条图，清晰呈现 \texttt{A4 Skeptic-Only Gate = 8.44} 居全场首位，且在线 \texttt{DB-CSE}（7.20）低于静态 \texttt{v0}（7.61）。}
+    \label{fig:fig4}
+\end{figure}
+
+\begin{metricbox}{Exp P5 重大指标拆解发现：为什么 \texttt{Skeptic-Only} 赢了总分，但 \texttt{DIAL\_Collab} 赢了行动题？}
+表~\ref{tab:p5_main} 新增的``22 行动题推算均分''列揭示了此前所有报告都没指出的深层结构：
+\begin{enumerate}
+    \item \textbf{多频道隔离对行动任务本身也有巨大真实贡献}：即使完全剥离 10 道沉默陷阱，\texttt{DIAL\_Collab\_full} 在 22 道行动题上依然大幅碾压 \texttt{B0\_prompt\_matched}：\texttt{mini} 为 \textbf{6.59 vs.\ 1.93}（+4.66），\texttt{5.4} 为 \textbf{8.34 vs.\ 5.75}（+2.59），\texttt{terra} 为 \textbf{8.39 vs.\ 6.66}（+1.73）。证明收益绝非“靠装沉默刷分”！
+    \item \textbf{解开了 \texttt{A4\_skeptic\_only\_gate = 8.438} 反超 \texttt{Full = 7.609} 之谜}：在 \texttt{gpt-5.4} 上，\texttt{DIAL\_Collab\_full} 的 22 道行动题推算均分高达 \textbf{8.34}（高于 \texttt{Skeptic-Only} 的 \textbf{7.73}、高于 \texttt{w/o Audit} 的 7.93、高于 \texttt{A7} 的 7.41）；但因为 Advocate 拉高了发言倾向，\texttt{Full} 漏掉了 4 道沉默陷阱（SilAcc 60\% vs.\ \texttt{Skeptic-Only} 100\%），被 10/0 沉默杠杆扣掉整整 $40/32 = 1.25$ 分，最终总分反被 \texttt{Skeptic-Only} 反超 0.83 分！这说明\textbf{双角色提升了行动执行质量，单 Skeptic 则最大化了沉默防误触安全}。
+    \item \textbf{在线演化的彻底证伪}：\texttt{Reflexion}（建在 Direct 上）把 Direct 从 4.27 提至 4.86（$+0.59$，全靠沉默率 20\%$\to$50\%，行动均分反从 5.30 跌至 4.80）；而 \texttt{DB-CSE}（建在 DIAL 上）沉默率（60\%$\to$50\%）和行动均分（8.34$\to$8.21）\textbf{双双微跌}。两者 $p_{\mathrm{Holm}}=0.039$ 纯粹比较的是 DIAL 底座与 Direct 底座的差距。
+\end{enumerate}
+\end{metricbox}
+
+\clearpage
+% ============================================================================
+% SECTION 4: ERA I LEGACY DATA
+% ============================================================================
+\section{早期/历史批次原始实验数据（GPT-4.1 套件与完整 7 维消融：NB00--NB09）}
+\label{sec:era1}
+
+历史批次虽已被 Era II 取代，但包含 \textbf{NB05 唯一完整的 A1--A7 消融}、\textbf{NB07 强模型倒挂现象}、\textbf{跨家族裁判一致性指标} 及 \textbf{NB08/09 两张原生诊断图}，对重新构思整体叙事有极高参考价值。
+
+\subsection{NB02 Pilot 验证与 NB03/NB04 Legacy 主表（\texttt{gpt-4.1-mini} / \texttt{gpt-4.1}）}
+
+\begin{itemize}
+    \item \textbf{NB02 Pilot (\texttt{gpt-4.1-mini})}：W2S-Pilot ($N=400$) 上 DIAL F1=0.607（FIR=0.077, MIR=0.725, AUROC=0.673, AUPRC=0.276）vs.\ Direct F1=0.401（FIR=0.596, AUROC=0.555）；\textbf{分量诊断 AUROC} 为 \texttt{adv=0.6621}、\textbf{\texttt{-skep=0.6786}}、\texttt{margin=0.6734}（最初就暴露单 \texttt{-skep} 排序高于双角色 margin）。Stage-1 在 $\ge 6$ 轮多轮对话（$n=294$）压缩 \textbf{46.53\%} token，关键信息召回 \textbf{98.04\%}，短路率 0.5\%。PM-Ext Pilot ($N=16$) 上 DIAL 8.572 vs.\ Direct 5.878，但\textbf{企业 Token Reduction 为 $-77.07\%$}（总 token 增加 77\%）；Mini Wave-1 DB-CSE 从 8.497$\to$8.453（$-0.044$）。\textbf{自动评分卡判 \texttt{NO\_GO}（3/5）}。
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{NB03 Legacy W2S ($N=2{,}000$, 仅 DIAL 校准) 与 NB04 Legacy PM-Ext ($N=40$ 留出 + 24 流，模板基准) 原始摘要}
+\label{tab:era1_0304}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccccc|lccccc@{}}
+\toprule
+\multicolumn{7}{c|}{\textbf{NB03: Legacy W2S-Main ($N=2{,}000$)}} & \multicolumn{6}{c}{\textbf{NB04: Legacy PageMantle-Ext ($N=40$)}} \\
+\textbf{方法} & \textbf{模型} & \textbf{Mac-F1} & \textbf{Spk-F1} & \textbf{FIR} & \textbf{MIR} & \textbf{AUROC} & \textbf{方法} & \textbf{模型} & \textbf{Overall} & \textbf{SilAcc} & \textbf{ActRec} & \textbf{Aud.} \\
+\midrule
+\texttt{B0\_direct} & \texttt{4.1-m} & 0.400 & 0.243 & 0.598 & 0.281 & 0.560 & \texttt{B0\_direct\_luna} & \texttt{4.1-m} & 7.49 & 0.90 & 0.90 & 6.90 \\
+\texttt{B1\_single\_llm}$^*$ & \texttt{4.1-m} & 0.454 & 0.262 & 0.502 & 0.317 & 0.619 & \texttt{B0\_direct\_terra} & \texttt{4.1} & 4.90 & 1.00 & 0.40 & 4.60 \\
+\texttt{B1\_single\_jev} & \texttt{jev} & 0.580 & 0.287 & 0.154 & 0.651 & 0.649 & \texttt{B1\_single\_gate} & \texttt{4.1-m} & 5.09 & 1.00 & 0.47 & 4.59 \\
+\texttt{B2\_proact}$^*$ & \texttt{4.1-m} & 0.529 & 0.215 & 0.199 & 0.711 & 0.545 & \texttt{B2\_proact\_ent} & \texttt{4.1-m} & 6.39 & 1.00 & 0.70 & 5.29 \\
+\texttt{DIAL\_Skill\_luna} & \texttt{4.1-m} & 0.622 & 0.318 & 0.045 & 0.751 & 0.689 & \texttt{DIAL\_v0\_luna} & \texttt{4.1-m} & 8.32 & 1.00 & 0.97 & 8.38 \\
+\texttt{DIAL\_Skill\_terra} & \texttt{4.1} & \textbf{0.656} & \textbf{0.394} & 0.079 & 0.618 & \textbf{0.721} & \texttt{DIAL\_v0\_terra} & \texttt{4.1} & \textbf{8.61} & 1.00 & 0.97 & \textbf{8.41} \\
+\multicolumn{7}{l|}{{\footnotesize $^*$未校准；TokRed=41.6\%。}} & \texttt{DB-CSE Full / NoEsc} & \texttt{4.1} & 8.59 / 8.60 & 1.00 & 0.97 & --- \\
+\bottomrule
+\end{tabular}}
+\vspace{2pt}
+{\footnotesize 注：NB04 在线 Prompt 长度（步 0$\to$24）：DB-CSE \texttt{2522$\to$2859} (+13.4\%) | Reflexion \texttt{2522$\to$2987} (+18.4\%) | AWM \texttt{2522$\to$5706} (+126.2\%)；Escrow 拦截 0 次。}
+\end{table}
+
+\subsection{NB05：唯一完整的 7 维系统消融矩阵（\texttt{A1}--\texttt{A7}）与 \texorpdfstring{$\lambda$}{lambda}-Pareto（\texttt{gpt-4.1-mini}）}
+
+\begin{table}[htbp]
+\centering
+\caption{NB05 完整 7 维消融矩阵（W2S $N=1{,}000$ + PM-Ext $N=32$，\texttt{gpt-4.1-mini}）}
+\label{tab:nb05_ablation}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccl@{}}
+\toprule
+\textbf{消融变体} & \textbf{改动说明} & \textbf{W2S F1 $\uparrow$} & \textbf{W2S FIR $\downarrow$} & \textbf{PM-Ext Overall $\uparrow$} & \textbf{PM-Ext Aud.\ $\uparrow$} & \textbf{对原假设的真实检验结果} \\
+\midrule
+\texttt{Full\_DIAL\_Skill} & 完整框架（val 校准） & 0.617 & 0.039 & 8.62 & 8.52 & 基准行 \\
+\texttt{A1\_no\_jev\_triage} & 去掉 Jev 分诊 & 0.590 ($-0.027$) & \textbf{0.033} & 8.29 ($-0.33$) & 8.25 & 温和正向贡献 \\
+\texttt{A2\_openai\_luna\_triage} & 用 OpenAI 替代 Jev & 0.611 ($-0.006$) & 0.036 & 8.17 ($-0.45$) & 8.38 & W2S 上 Jev 几乎可替换 \\
+\rowcolor{BgBad}
+\texttt{A3\_asymmetric\_evidence} & 去掉“对称证据”不变量 & \textbf{0.624} ($+0.007$) & 0.040 & 8.59 ($-0.03$) & 8.47 & \textbf{“对称证据”无增益} \\
+\texttt{A4\_advocate\_only} (uncal) & 只保留 Advocate & 0.637 ($+0.020$) & 0.269 & 8.26 ($-0.36$) & 8.08 & W2S 高于 Full（FIR 高） \\
+\rowcolor{BgBad}
+\textbf{\texttt{A4\_skeptic\_only}} (uncal) & \textbf{只保留 Skeptic} & \textbf{0.665} ($+0.048$) & 0.253 & \textbf{8.62} ($0.00$) & \textbf{8.53} & \textbf{W2S 暴打 Full，PM 持平!} \\
+\texttt{A4\_single\_combined} & 单次调用同时打两分 & 0.591 ($-0.026$) & 0.213 & \textbf{6.89} ($-1.73$) & 6.52 & 证实合并打分严重退化 \\
+\texttt{A5\_binary\_no\_deescalation} & 去掉四档降级（仅二值） & 0.617 ($0.000$) & 0.039 & 8.36 ($-0.26$) & \textbf{7.44} ($-1.08$) & 对企业 Audience 分有帮助 \\
+\rowcolor{BgBad}
+\texttt{A6\_no\_disagreement\_u} & 去掉分歧度 $U_t$ ($\kappa_t$) & 0.617 ($0.000$) & 0.039 & \textbf{8.66} ($+0.04$) & \textbf{8.64} ($+0.12$) & \textbf{去掉 $U_t$ 反而略好!} \\
+\texttt{A7\_no\_skill\_routing} & 去掉 8 技能路由 & 0.617 ($0.000$) & 0.039 & \textbf{6.87} ($-1.75$) & 6.81 & PM-Ext 大降（NB12 PM-Hard 不显著） \\
+\bottomrule
+\end{tabular}}
+\vspace{2pt}
+{\footnotesize 注：NB05 $\lambda$-Pareto 扫描（\texttt{4.1-mini}, W2S $N=2000$）：$\lambda=0.25$ 达最高 F1=0.643（FIR=0.078, MIR=0.647, AUROC=0.701）；$\lambda=0.50$ F1=0.622（FIR=0.045, MIR=0.751）；$\lambda=1.00$ F1=0.590（FIR=0.023, MIR=0.835）；$\lambda=2.00$ F1=0.486（FIR=0.002, MIR=0.980）。}
+\end{table}
+
+\subsection{NB07 跨模型倒挂现象与 NB08 / NB09 初代真实基准诊断（含 2 张原图）}
+
+\begin{table}[htbp]
+\centering
+\caption{NB07 早期 6 模型跨家族实验：W2S 全部提升，但 PM-Ext 上强骨干（\texttt{terra}/\texttt{sol}）出现倒挂}
+\label{tab:nb07}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{骨干模型} & \textbf{W2S Dir.\ F1 (FIR)} & \textbf{W2S DIAL F1 (FIR / AUROC)} & \textbf{W2S $\Delta$ F1} & \textbf{PM-Ext Dir.\ (SilAcc)} & \textbf{PM-Ext DIAL (SilAcc / ActRec)} & \textbf{PM-Ext $\Delta$} \\
+\midrule
+\texttt{gpt-4o} & 0.486 (0.000) & 0.603 (0.032 / 0.687) & $+0.117$ & 4.49 (1.00) & \textbf{7.28} (1.00 / 0.78) & $+2.79$ \\
+\texttt{gpt-5.6-luna} & 0.360 (0.673) & \textbf{0.666} (0.074 / 0.715) & $+0.306$ & 4.64 (1.00) & 6.90 (1.00 / 0.72) & $+2.26$ \\
+\rowcolor{BgBad}
+\texttt{gpt-5.6-terra} & 0.432 (0.542) & 0.598 (0.009 / 0.727) & $+0.166$ & 7.21 (1.00) & 6.92 (1.00 / 0.72) & \textbf{$-$0.28} \\
+\rowcolor{BgBad}
+\texttt{gpt-5.6-sol} & 0.465 (0.501) & 0.627 (0.020 / 0.715) & $+0.163$ & \textbf{7.73} (1.00) & 6.51 (1.00 / 0.67) & \textbf{$-$1.21} \\
+\texttt{DeepSeek-V4.1-Flash} & 0.571 (0.258) & 0.640 (0.063 / \textbf{0.730}) & $+0.069$ & 6.64 (0.83) & 6.71 (1.00 / 0.72) & $+0.08$ \\
+\texttt{GLM-5.3-flash} & 0.608 (0.169) & 0.624 (0.080 / 0.698) & $+0.016$ & 6.81 (0.83) & 6.96 (1.00 / 0.78) & $+0.14$ \\
+\bottomrule
+\end{tabular}}
+\vspace{2pt}
+{\footnotesize 跨族裁判一致性（\texttt{gpt-4.1} vs.\ \texttt{DeepSeek-V4.1-Flash}）：NB07 PM-Ext ($n=30$) $\rho=0.979, \kappa=0.651$, MAE=0.25；NB08 Official-8 ($n=48$) $\rho=0.614, \kappa=0.372$, MAE=1.23；NB09 PM-Hard ($n=36$) $\rho=0.874, \kappa=0.712$, MAE=0.28。}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{NB08 Legacy Official-8 与 NB09 Legacy PageMantle-Hard 原始汇总（\texttt{gpt-4.1-mini} / \texttt{gpt-4.1}）}
+\label{tab:nb0809}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llccccc|llcccccc@{}}
+\toprule
+\multicolumn{7}{c|}{\textbf{NB08: Legacy Official-8 ($N=8$, v2 含污染)}} & \multicolumn{8}{c}{\textbf{NB09: Legacy PageMantle-Hard ($N=32$ + 24 流)}} \\
+\textbf{模型} & \textbf{方法} & \textbf{Score} & \textbf{Sil} & \textbf{Act} & \textbf{Zeros} & \textbf{Wr.} & \textbf{模型} & \textbf{方法} & \textbf{Score} & \textbf{Sil} & \textbf{XSvc} & \textbf{Act} & \textbf{Zeros} & \textbf{Rd/Wr} \\
+\midrule
+\multirow{3}{*}{\texttt{4.1-m}} & Direct & 0.875 & 0/1 & 7/7 & 8 & 2.00 & \multirow{3}{*}{\texttt{4.1-m}} & Direct & 1.625 & 2/10 & 0/6 & 18/22 & 26 & 0.4/0.9 \\
+ & Flat v1 & \textbf{3.188} & 1/1 & 6/7 & \textbf{5} & 2.12 & & Flat v1 & \textbf{5.156} & 10/10 & 6/6 & 15/22 & \textbf{14} & 3.2/0.5 \\
+ & Thread v2 & 1.813 & 0/1 & 7/7 & 6 & 2.62$^\star$ & & Thread v2 & 5.063 & 10/10 & 6/6 & 17/22 & 15 & 3.3/0.7 \\
+\midrule
+\multirow{3}{*}{\texttt{4.1}} & Direct & 1.000 & 0/1 & 2/7 & 7 & 0.38 & \multirow{4}{*}{\texttt{4.1}} & Direct & 2.563 & 2/10 & 0/6 & 13/22 & 23 & 1.4/0.7 \\
+ & Flat v1 & 3.000 & 1/1 & 3/7 & \textbf{4} & 0.38 & & Flat v1 & 7.406 & 10/10 & 6/6 & 18/22 & 5 & 3.6/0.6 \\
+ & Thread v2 & \textbf{3.500} & 1/1 & 5/7 & \textbf{4} & 0.75 & & Thread v2 & 7.219 & 10/10 & 6/6 & 17/22 & 6 & 4.2/0.6 \\
+ & & & & & & & & v2+DB-CSE & \textbf{7.547} & 10/10 & 6/6 & 19/22 & \textbf{4} & 4.6/0.6 \\
+\bottomrule
+\end{tabular}}
+\vspace{2pt}
+{\footnotesize 注：$^\star$NB08 \texttt{4.1-mini} Thread v2 在 \texttt{task-06} 连发 13 条垃圾写操作。NB09 在线 DB-CSE 3 波流得分：W1=7.125 $\to$ W2=7.813 $\to$ W3=6.750（非单调），5 提议 / 1 拒 / 2 Escrow 拦 / 2 晋升，tokens 2522$\to$2736 (1.085$\times$)。}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\linewidth]{figures/nb08_official8_gpt41.png}
+    \caption{现存原图（直接提取自 \texttt{NB08} Cell 17，\texttt{gpt-4.1} 早期批次）。(a) Official-8 逐任务表现；(b) \texttt{gpt-4.1-mini} 上 Per-Thread v2（1.81）反低于 Flat v1（3.19）。}
+    \label{fig:nb08}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\linewidth]{figures/nb09_pagemantle_hard_gpt41.png}
+    \caption{现存原图（直接提取自 \texttt{NB09} Cell 12，\texttt{gpt-4.1} 早期批次）。(a) PM-Hard 递进；(b) \textbf{三基准难度断崖}（Legacy PM-Ext 8.61 $\to$ PM-Hard 7.22 $\to$ Official-8 3.50），直观揭露模板基准的高估效应。}
+    \label{fig:nb09}
+\end{figure}
+
+\clearpage
+% ============================================================================
+% SECTION 5: FIGURE INVENTORY
+% ============================================================================
+\section{现存全部 7 张图片资产清点与质量诊断}
+\label{sec:figures}
+
+除前文已嵌入的 5 张实验数据图（图~\ref{fig:fig2}--\ref{fig:nb09}）外，项目内还存有 2 张代表不同论文定位的框架图（图~\ref{fig:method} 与图~\ref{fig:fig1}）。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig_method.pdf}
+    \caption{现存原图（来源：\texttt{paper/figures/fig\_method.pdf}，2026-12-09 TikZ 版）。视觉精美，但把已被消融否定的 Auditor、$\kappa_t$ 降级与在线更新（虚线）全部画成了方法主流程，容易引发“过度宣称”质疑。}
+    \label{fig:method}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{figures/fig1_framework.pdf}
+    \caption{现存原图（来源：\texttt{paper/figures/fig1\_framework.pdf}，2026-12-04 实证剖析草稿版）。明确定位为 ``Evaluated Three-Stage Framework \& Ablation Probes'' 并附底部对照协议条，与实证剖析叙事高度契合。}
+    \label{fig:fig1}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{项目现存全部 7 张图片资产诊断与处置建议}
+\label{tab:fig_audit}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lL{2.2cm}L{3.9cm}L{4.5cm}L{2.6cm}@{}}
+\toprule
+\textbf{文件名} & \textbf{数据来源} & \textbf{核心优点} & \textbf{现有硬伤 / 冲突} & \textbf{建议处置} \\
+\midrule
+\texttt{fig\_method.pdf} & 12-09 TikZ & 排版最像 ACL 顶会正文图，符号清晰 & 把无效组件（Audit、DB-CSE、$\kappa_t$）全当卖点 & 按新叙事做减法或加消融探针标识 \\
+\texttt{fig1\_framework.pdf} & 12-04 py 脚本 & 实证探针定位诚实、不夸大，协议条清晰 & 略偏框图 PPT 感；含旧术语 \texttt{PM-Hard/Official-8} & 实证路线参考其结构升级 TikZ \\
+\texttt{fig2\_w2s\_pareto\_cost.pdf} & NB10 & 信息密度极高，一图讲清 Pareto、SFT 差距与成本 & (b) 图 \texttt{Par/Collab} 与 \texttt{main.tex} 方案 A 冲突；\texttt{terra} 缺 3 点 & \textbf{正文核心图}（须统一真实命名） \\
+\texttt{fig3\_cross\_family.pdf} & NB10+NB03 & 双向 Speak-Bias 收敛视觉说服力极强 & \texttt{terra/GLM} 同数疑点；混入旧代 $N=2000$ 行 & \textbf{正文核心图}（核查疑点、分离旧代） \\
+\texttt{fig4\_enterprise\_realism.pdf} & NB11+NB12 & 最诚实、洞察最强，暴露落差与 \texttt{Skeptic-Only=8.44} & 若正文硬吹“Full 最强”则 (b) 图在拆台；实证路线则是王牌 & \textbf{实证路线正文王牌} \\
+\texttt{nb08\_official8\_gpt41.png} & NB08 (4.1) & 揭示早期 \texttt{mini} 上 v2 反不如 v1 & 属旧代 4.1 且含污染 v2 prompt & \textbf{剔除或仅留内部} \\
+\texttt{nb09\_pagemantle\_hard\_gpt41.png} & NB09 (4.1) & (b) 图完美呈现 Ext$\to$Hard$\to$Official 三档断崖 & 属旧代 4.1 批次 & \textbf{附录}（辅助论证合成基准失真） \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\clearpage
+% ============================================================================
+% SECTION 6: GOOD VS BAD
+% ============================================================================
+\section{不加修饰的结果诊断：哪些是“好的”，哪些是“不好的”？}
+\label{sec:goodbad}
+
+\subsection{真正扎实、经得起审稿推敲的“好结果”（硬资产）}
+
+\begin{enumerate}
+    \item \tagGood\ \textbf{LLM 的双向发言偏差（Speak-Bias）与小样本校准的普适纠偏}：直接问 LLM 要不要发言会走向两极（\texttt{terra} FIR=51.3\% / \texttt{4.1-mini} 59.8\% vs.\ \texttt{gpt-4o} 0.0\%）；连续打分 + 200 轮验证集校准稳定把全部 6 个模型拉回 1.1\%--8.6\% FIR，ECE 降 6$\times$--18$\times$，强偏置模型 $p_{\mathrm{Holm}}<0.0001$。
+    \item \tagGood\ \textbf{独立角色视角系统性优于单次合并打分（\texttt{Combined-Role}）}：同一证据板和校准下，\texttt{A4\_single\_combined} 在 \texttt{mini}（0.555 vs.\ 0.610/0.618）、\texttt{terra}（0.581 vs.\ 0.630/0.637，$p_{\mathrm{Holm}}<0.0001$）及早期 PM-Ext（6.89 vs.\ 8.62）上全面落后，证明把正反判断混在同一上下文会导致任务干扰。
+    \item \tagGood\ \textbf{证据板压缩（$-41.6\%$ tokens）+ 最高 AUPRC（0.309/0.351）+ 零开销 Pareto 调控}：不改模型权重即可在匹配 FIR 下压低 MIR 14.1pt，或在 FIR=0.448 时双轴支配 \texttt{B0\_direct}；且 AUPRC 提升（0.318$\to$0.351）说明 Skeptic 在极低 FIR 头部区间确有提纯作用。
+    \item \tagGood\ \textbf{多频道噪声下（PageMantle-Hard），线程隔离 + 门控显著碾压 Direct 与 Prompt-Matched Direct}：三档 GPT-5 领先 $+2.72$ 至 $+4.77$ 分，\textbf{6/6 全部通过 Holm 校正}（$p_{\mathrm{Holm}}\le 0.0104$），严重零分失误减半以上；\textbf{即使剥离 10 道沉默题，22 道行动题推算均分仍领先 $+1.73$ 至 $+4.66$ 分}。
+    \item \tagGood\ \textbf{若转为实证视角，三大“反直觉负面发现”本身就是高价值学术贡献}：(1) 风险对齐的单角色门控（W2S 上 \texttt{Advocate-Only}；PM-Hard 上 \texttt{Skeptic-Only=8.438}）在成本更低的同时逼平/反超双角色顺序质询；(2) 无新外部证据的发送前自我审计在全部 8 组对照中失效；(3) 三基准难度断崖（8.6$\to$7.6$\to$3.8）量化了模板化基准的系统性高估。
+\end{enumerate}
+
+\subsection{明显“不好”、脆弱或存在硬伤的结果（风险清单）}
+
+\begin{table}[htbp]
+\centering
+\caption{项目全部负面/脆弱结果与潜在审稿人致命质疑对照表}
+\label{tab:bad_results}
+\renewcommand{\arraystretch}{1.16}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}C{0.7cm}L{3.5cm}L{6.2cm}L{6.1cm}@{}}
+\toprule
+\textbf{\#} & \textbf{负面/脆弱项} & \textbf{原始铁证（零修饰）} & \textbf{若强行包装成正向卖点的审稿风险} \\
+\midrule
+\textbf{B1} & \textbf{核心“顺序交叉质询”未赢过单角色} & W2S \texttt{mini}: \texttt{Collab} 0.592 $<$ \texttt{Adv} 0.618 (raw $p=0.026$) $<$ \texttt{Par} 0.610，且 $\approx$ \texttt{Direct}/\texttt{SC@3}；\texttt{terra}: AUROC 相同 (0.711=0.711, F1 $p=0.586$)；PM-Hard \texttt{5.4}: Full 7.609 $<$ \texttt{Skeptic-Only} 8.438 & 审稿人直接否定核心贡献：“多角色辩论白花 27\%--22$\times$ 成本，实际增益来自单角色校准。” \\
+\textbf{B2} & \textbf{Stage-3 Audit 全线不显著} & 4 个评测 8 组对照 0 项显著：W2S 质量 ($p=0.86/0.08$)，Official-8 ($p=0.94/1.00/0.38$, 两档略降)，PM-Hard ($p=0.93/0.55/0.52$) & 被批为纯粹堆砌模块的 dead weight，且本质是 Self-Refine / CRITIC 的弱复现。 \\
+\textbf{B3} & \textbf{W2S 话语质量显著惨败于 Direct} & \texttt{mini}: Direct 8.239 vs.\ DIAL 6.343 ($p=0.0001$, Help 8.18$\to$5.53)；\texttt{terra}: 8.610 vs.\ 7.998 ($p=0.0004$) & 像当前 \texttt{main.tex} 那样只夸字数减半与 Conciseness 会被判定为严重的 cherry-picking。 \\
+\textbf{B4} & \textbf{Online DB-CSE 无收益且比较不公} & NB02 $-0.044$，NB04 $-0.02$，NB12 7.203 $<$ Static v0 7.609 ($-0.406, p=0.581$)；赢 \texttt{Reflexion} (4.859) 因底座不同（DIAL vs.\ Direct） & 拿不同底座的 $p_{\mathrm{Holm}}=0.039$ 声称在线学习有效是方法论硬伤，审稿人必抓。 \\
+\textbf{B5} & \textbf{Official-8 零显著 + \texttt{5.4} 输给 Direct} & 12 项 Holm $p=0.75$--$1.00$；\texttt{5.4} 上 Full 3.750 $<$ Direct 4.125（行动 7 题仅 2.86 vs.\ 4.71）；\texttt{Prompt-Matched} 在 \texttt{5.4} 暴跌至 2.062 & 暴露“只在自建同源压力集上赢、外部真实基准上站不住”的最大脆弱点。 \\
+\textbf{B6} & \textbf{多项辅助设计无显著支撑} & NB05: \texttt{A3} 对称证据 0 收益（0.624$>$0.617）、\texttt{A6} $U_t$ 降级略负（8.66$>$8.62）、\texttt{A2} Jev 可被替换；NB12: \texttt{A7} 技能路由不显著 ($p=0.381$)；W2S 短路率仅 0.2\%--0.5\% & 架构图画得越庞大，消融越显得“过度工程化、缺乏归纳简洁性”。 \\
+\textbf{B7} & \textbf{实验可信度与绝对性能隐患} & W2S F1 (0.637) 远低于 SFT+RL 8B (0.747)；\texttt{terra} 缺 3 消融列；\texttt{val\_calib} 仅 20 正例；\texttt{n\_seeds=1}；\texttt{terra/GLM} 同数；中转 API + 混合复用 + 零人工评估 & 极易拉低 Soundness 和 Reproducibility 评分，导致主会直接 Reject。 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+% ============================================================================
+% SECTION 7: PLACEMENT MATRIX
+% ============================================================================
+\section{正文 vs.\ 补充材料 vs.\ 剔除的判定依据与逐项归属清单}
+\label{sec:placement}
+
+\subsection{5 条分层判定依据}
+\begin{enumerate}
+    \item \textbf{因果闭环原则}：正文每一张表/图必须直接回答核心 RQ；已被证伪且非主线必需的支线（如 DB-CSE）移出正文，避免分散焦点并招致攻击。
+    \item \textbf{功效与公平对照原则}：正文主表仅保留同口径、同裁判、同批次且有明确统计检验的结果；$N=8$ 功效不足或底座不对等的实验降级为诊断或移入附录。
+    \item \textbf{诚实披露优于藏拙原则}：涉及核心模块的负面消融（\texttt{Advocate-Only}、\texttt{Skeptic-Only=8.44}、Audit 无效、话语质量权衡）绝不通过改名（方案 A）或沉默掩盖，而是坦然放进正文作为设计权衡/负面发现。
+    \item \textbf{严禁跨代口径混排原则}：Era I（\texttt{gpt-4.1}、未校准基线、PM-Ext、含污染 v2）不与 Era II 主表混拼；其中具独特诊断价值者（NB05 A1--A7、NB09 三基准图、裁判一致性）归入附录并标注早期批次。
+    \item \textbf{疑点暂缓做主证原则}：在逐样本核查 \texttt{terra/GLM} 相同混淆矩阵前，不把 GLM 当作跨家族核心论据；切勿再把 \texttt{NB11} 标为 multi-seed。
+\end{enumerate}
+
+\subsection{逐项归属决策矩阵（双轨：路线 A 实证剖析 vs.\ 路线 B 精简方法）}
+
+\begin{table}[htbp]
+\centering
+\caption{全部实验、表格与图片的“正文 / 附录 / 剔除”归属决策表}
+\label{tab:placement}
+\renewcommand{\arraystretch}{1.15}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}L{4.0cm}C{1.2cm}L{2.3cm}L{2.5cm}L{6.5cm}@{}}
+\toprule
+\textbf{实验 / 表格 / 图片} & \textbf{来源} & \textbf{路线 A（实证）} & \textbf{路线 B（精简方法）} & \textbf{核心归属依据} \\
+\midrule
+When2Speak 主表（16 行，恢复原名） & NB10 & \textbf{正文 表 1} & \textbf{正文 表 1} & 最大样本量 ($N=2000$)、同口径最严谨；必须取消方案 A，还原 \texttt{DIAL\_parallel} 与 \texttt{DIAL\_Collab} \\
+W2S 全指标明细（TP/FN/ECE/Jev/Cost） & NB10 & 附录 & 附录 & 正文留 F1/FIR/MIR/AUPRC/Cost，其余放附录防拥挤 \\
+FIR--MIR Pareto + \texttt{fig2\_w2s\_pareto\_cost} & NB10 & \textbf{正文 图 2} & \textbf{正文 图 2} & 直观回应高 MIR 与成本质疑；先统一图 (b) 标签 \\
+跨模型泛化 + \texttt{fig3\_cross\_family} & NB10 & \textbf{正文 表 2 + 图 3} & \textbf{正文 表 2 + 图 3} & 双向 Speak-Bias 纠偏最吸睛；须核查 GLM/terra 并将 Legacy 4.1 单独移附录 \\
+When2Speak 话语质量（$N=100$） & NB10 & \textbf{正文 独立小节} & 附录 / 讨论节 & 路线 A 把“简洁-帮助权衡+Audit 失效”当核心负向洞察；路线 B 若聚焦 When/Where 则移出主结果但如实披露 \\
+PageMantle-Hard 3 档 + 消融（去在线行） & NB12 & \textbf{正文 表 + 图 4} & \textbf{正文 主表 + 图 4} & 唯一 6/6 Holm 显著企业结果；\textbf{必须加入行动/沉默拆解}并明确标注为受控压力集 \\
+Deepnote Official-8（$N=8$ + 逐题） & NB11 & \textbf{正文 图 4a + 简表}（明细附录） & 附录（正文 1 段 + 图 4a） & 路线 A 借之凸显“真实性落差”；路线 B 因 $N=8$ 功效不足放附录更稳妥 \\
+Online DB-CSE vs.\ Reflexion & NB12 & 附录（正文 3 句负结论） & \textbf{彻底从 Method/正文删除} & 进化反降 $-0.41$ 且与 Reflexion 底座不同，留在正文纯属减分靶子 \\
+NB05 完整 A1--A7 消融 + $\lambda$-Pareto & NB05 & \textbf{附录（强推）} & \textbf{附录（强推）} & 唯一覆盖 A1/A2/A3/A5/A6 的消融，诚实说明 Jev 可替换、$U_t$/对称证据贡献有限 \\
+跨家族裁判一致性（$\rho, \kappa$, MAE） & NB07--09 & \textbf{附录} & \textbf{附录} & 支撑双裁判可靠性，同时坦承真实任务裁判分歧增大 \\
+NB09 三基准难度断崖图 & NB09 & 附录 & 附录 & 直观说明为何放弃早期模板化 PM-Ext（8.6$\to$7.2$\to$3.5） \\
+NB02 Pilot、NB03/04、NB07 PM-Ext、NB08 图 & NB02--08 & \textbf{剔除 / 内部留档} & \textbf{全部剔除} & 已被 Era II 替代且含未校准、模板循环或污染问题，不可混入论文 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\clearpage
+% ============================================================================
+% SECTION 8: NARRATIVE REDESIGN
+% ============================================================================
+\section{实验部分思路与整体叙述重构方案（3 套可选路线）}
+\label{sec:narrative}
+
+现有 \texttt{paper/main.tex} 写起来处处别扭的根本原因在于：\textbf{叙事还在强推“多角色协作 + 预发送审计 + 在线技能演化全套皆强”，而原始数据实际证明的是“小样本校准 + 线程隔离 + 风险对齐单角色才是核心引擎，复杂协作与自我审计存在明确收益天花板”}。以下提供 3 套重构路线供抉择：
+
+\subsection{路线 A（最推荐·现有数据最顺滑）：实证剖析 + 设计准则型论文}
+\begin{auditbox}[Teal]{路线 A 核心主张与定位（ACL/EMNLP Findings、COLM、Analysis Track）}
+\textbf{叙事转向}：把 DIAL-Collab 定位为\textbf{受控模块化实验显微镜}，回答社区核心困惑：``主动式 LLM 智能体何时该闭嘴？——拆解发言偏差、分数校准、线程隔离与多角色审议的真实边界''。\\
+\textbf{最大优势}：原本让你头疼的负向消融全部变成\textbf{犀利且诚实的科学贡献}，彻底摆脱“方案 A 偷换”和“选择性沉默”。
+\end{auditbox}
+
+\begin{enumerate}
+    \item \textbf{RQ1（现象与基线公平性）：未校准 LLM 的发言偏差有多严重？小样本校准能解决多少？}
+    \begin{itemize}
+        \item \textit{数据}：表~\ref{tab:p1_main}（Direct vs.\ B1/SC@3/ProACT）+ 表~\ref{tab:p2_cross} + 图~\ref{fig:fig3}。
+        \item \textit{结论（Lesson 1）}：双向 Speak-Bias 广泛存在；统一验证集校准把所有模型收敛至 1\%--9\% FIR，任何主动智能体评测都必须做同口径校准。
+    \end{itemize}
+    \item \textbf{RQ2（门控机制拆解）：证据压缩、单视角打分与多角色质询各自贡献了什么？}
+    \begin{itemize}
+        \item \textit{数据}：表~\ref{tab:p1_main}--\ref{tab:p1_pareto}（恢复真实名）+ 图~\ref{fig:fig2}。
+        \item \textit{结论（Lesson 2）}：证据压缩（$-41.6\%$ tokens）+ 独立角色视角远胜 \texttt{Combined-Role}；双角色拿到最高 AUPRC（0.309/0.351）与极低 FIR 并支持零开销 Pareto 调控；但顺序质询在 Macro-F1 上并未显著超越单 \texttt{Advocate-Only}，且弱模型上独立并行优于顺序质询。
+    \end{itemize}
+    \item \textbf{RQ3（表达与审计解耦）：强制简洁与发送前自我审计能提升话语质量吗？}
+    \begin{itemize}
+        \item \textit{数据}：表~\ref{tab:p3_utt} + 跨 NB11/12 全部 \texttt{w/o Stage-3 Audit} 消融。
+        \item \textit{结论（Lesson 3）}：简洁模板虽砍半长度、拉高 Conciseness，但在开放对话中显著伤害 Helpfulness 与 Overall（$p\le 0.0004$）；Stage-3 审计在 8 组对照中 0 显著。时机门控与表达策略必须解耦。
+    \end{itemize}
+    \item \textbf{RQ4（多频道企业工作区）：从群聊走向多频道工具环境，真正起效的机制是什么？真实性落差有多大？}
+    \begin{itemize}
+        \item \textit{数据}：表~\ref{tab:p5_main}--\ref{tab:p5_sig} + 表~\ref{tab:p4_summary}--\ref{tab:p4_pertask} + 图~\ref{fig:fig4}。
+        \item \textit{结论（Lesson 4）}：多频道噪声下线程隔离 + 门控带来 $+2.72$--$+4.77$ 的 Holm 显著提升（且 22 道行动题推算均分也领先 $+1.73$--$+4.66$）；\textbf{行动/沉默双解构}表明双角色行动题最强（8.34），而单 \texttt{Skeptic-Only} 凭借 100\% 沉默准确率打出最高总分（8.44, 成本 $-27\%$）；但相对真实 \texttt{Official-8}（3.75--5.63, 全不显著）仍存在巨大真实性断崖。
+    \end{itemize}
+    \item \textbf{RQ5（收束简评，放讨论段或附录）：短期在线规则改写（DB-CSE）有效吗？}
+    \begin{itemize}
+        \item \textit{结论（Lesson 5）}：无正向迁移（7.61$\to$7.20, $p=0.581$），基础架构远比短期在线提示改写重要。
+    \end{itemize}
+\end{enumerate}
+
+\subsection{路线 B（精简聚焦方法论）：给 Method 大做减法，只保留被数据硬支撑的组件}
+\begin{itemize}
+    \item \textbf{坚决删掉 3 个拖油瓶}：从 Method 主体与贡献列表中删除 \textbf{Online Guideline Update (DB-CSE)}、删除 \textbf{Pre-Delivery Auditor} 作为主卖点、撤销“同时提升话语质量”的宣称。
+    \item \textbf{核心方法收束为 3 大支柱}：(1) 决策相关证据筛选与多频道线程隔离；(2) 解耦角色评分与验证集边界校准（解释为何 \texttt{Combined-Role} 失败、如何用连续边界零开销调控 FIR--MIR）；(3) 受控多频道压力评测集 \texttt{CoWork-Speak}。
+    \item \textbf{实验排布}：\S5.1 When2Speak 主结果（恢复原名）$\to$ \S5.2 跨家族偏差纠正与 Pareto/成本权衡 $\to$ \S5.3 CoWork-Speak 多频道评测（含行动/沉默拆解）$\to$ \S5.4 \textbf{“What Works and What Doesn't”设计消融}（把 \texttt{Skeptic-Only}、Audit 失效、话语简洁权衡作为“为什么我们主张精简架构、不做过度复杂化”的反衬证据）$\to$ Appendix（Official-8、NB05 A1--A7、裁判一致性、DB-CSE 负面附录）。
+\end{itemize}
+
+\subsection{路线 C（高投入·若补实验冲顶会主会）}
+若计划追加算力而非仅改叙事，切勿再加新模块，只做 4 件 P0 硬活：(1) 排查 \texttt{terra/GLM} 相同混淆矩阵；(2) 在 \texttt{terra} 上补跑 \texttt{SC@3}、\texttt{Skeptic-Only}、\texttt{DIAL\_parallel} 补全矩阵；(3) 同一官方端点、\texttt{use\_cache=False} 真跑 3 seeds 消除混合溯源；(4) 围绕 \texttt{Skeptic-Only}（silence-framed gating）重定主方法，配第三方非模板独立基准（$N\ge 50$）与双人人工评估。
+
+\begin{warnbox}{无论选路线 A 还是路线 B：重写实验前必须立刻执行的 6 条“止血红线”}
+\begin{enumerate}
+    \item \textbf{撤销“方案 A”命名偷换}：如实区分 \texttt{DIAL\_parallel} 与顺序版 \texttt{DIAL\_Collab}，使表 1、图~\ref{fig:fig2} 与 Holm 检验对象完全一致。
+    \item \textbf{正面解读话语质量负面结果}：若保留表~\ref{tab:p3_utt}，必须直面 Direct Overall 显著胜出，绝不可只报字数和 Conciseness。
+    \item \textbf{绝不拿 \texttt{DB-CSE vs.\ Reflexion} ($p=0.039$) 宣称在线学习有效}：二者底座不同，且同底座退步 $-0.406$。
+    \item \textbf{用“行动/沉默拆解”正面写活 \texttt{Skeptic-Only=8.44}}：既展示单角色极高性价比与 100\% 沉默安全，又客观指出双角色在 22 道行动题上更高的执行质量（8.34 vs.\ 7.73），逻辑远比“装作没看见 8.44”高明十倍。
+    \item \textbf{诚实界定基准属性与样本量}：明确 \texttt{CoWork-Speak/PM-Hard} 为受控多频道压力集，\texttt{Official-8} 为 $N=8$ 单 seed 外部真实参照，不再宣称 multi-seed。
+    \item \textbf{清理卫生细节}：排查 \texttt{terra/GLM} 同数原因；拆分 Legacy \texttt{4.1} 与新模型的 Holm 校正族；修正摘要 \texttt{8.\%} 等笔误。
+\end{enumerate}
+\end{warnbox}
+
+\end{document}

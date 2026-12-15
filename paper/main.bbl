@@ -1,0 +1,133 @@
+\begin{thebibliography}{17}
+\providecommand{\natexlab}[1]{#1}
+
+\bibitem[{Caselli et~al.(2021)Caselli, Basile, Mitrovi{\'c}, and
+  Granitzer}]{caselli2021hatebert}
+Tommaso Caselli, Valerio Basile, Jelena Mitrovi{\'c}, and Michael Granitzer.
+  2021.
+\newblock {HateBERT}: Retraining {BERT} for abusive language detection in
+  {E}nglish.
+\newblock In \emph{Proceedings of the 5th Workshop on Online Abuse and Harms
+  (WOAH)}.
+
+\bibitem[{Chen et~al.(2023)Chen, Zaharia, and Zou}]{chen2023frugalgpt}
+Lingjiao Chen, Matei Zaharia, and James Zou. 2023.
+\newblock {FrugalGPT}: How to use large language models while reducing cost and
+  improving performance.
+\newblock \emph{arXiv preprint arXiv:2305.05176}.
+
+\bibitem[{{Deepnote Research}(2026)}]{deepnote2026pagemantle}
+{Deepnote Research}. 2026.
+\newblock Agent initiative benchmark: Evaluating proactive workplace agents in
+  {PageMantle}.
+\newblock \url{https://github.com/deepnote/agent-initiative-benchmark}.
+\newblock Open-source multi-service workplace benchmark.
+
+\bibitem[{Devlin et~al.(2019)Devlin, Chang, Lee, and
+  Toutanova}]{devlin2019bert}
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019.
+\newblock {BERT}: Pre-training of deep bidirectional transformers for language
+  understanding.
+\newblock In \emph{Proceedings of the 2019 Conference of the North American
+  Chapter of the Association for Computational Linguistics: Human Language
+  Technologies (NAACL-HLT)}, pages 4171--4186.
+
+\bibitem[{Ekstedt and Skantze(2020)}]{ekstedt2020turngpt}
+Erik Ekstedt and Gabriel Skantze. 2020.
+\newblock {TurnGPT}: a transformer-based language model for predicting
+  turn-taking in spoken dialog.
+\newblock In \emph{Findings of the Association for Computational Linguistics:
+  EMNLP 2020}.
+
+\bibitem[{Holm(1979)}]{holm1979simple}
+Sture Holm. 1979.
+\newblock A simple sequentially rejective multiple test procedure.
+\newblock \emph{Scandinavian Journal of Statistics}, 6(2):65--70.
+
+\bibitem[{Horvitz(1999)}]{horvitz1999principles}
+Eric Horvitz. 1999.
+\newblock Principles of mixed-initiative user interfaces.
+\newblock \emph{Proceedings of the SIGCHI Conference on Human Factors in
+  Computing Systems (CHI)}, pages 159--166.
+
+\bibitem[{Inan et~al.(2023)Inan, Upasani, Chi, Rungta, Iyer, Mao, Tontchev, Hu,
+  Fuller, Testuggine, and Khabsa}]{inan2023llamaguard}
+Hakan Inan, Kartikeya Upasani, Jianfeng Chi, Rashi Rungta, Krithika Iyer,
+  Yuning Mao, Michael Tontchev, Qing Hu, Brian Fuller, Davide Testuggine, and
+  Madian Khabsa. 2023.
+\newblock Llama guard: {LLM}-based input-output safeguard for human-{AI}
+  conversations.
+\newblock \emph{arXiv preprint arXiv:2312.06674}.
+
+\bibitem[{Lu et~al.(2025)Lu, Yang, Qian, Chen, Luo, Wu, Wang, Cong, Zhang, Lin,
+  Liu, Wang, Liu, Liu, and Sun}]{lu2025proactive}
+Yaxi Lu, Shenzhi Yang, Cheng Qian, Guirong Chen, Qinyu Luo, Yesai Wu, Huadong
+  Wang, Xin Cong, Zhong Zhang, Yankai Lin, Weiwen Liu, Yasheng Wang, Zhiyuan
+  Liu, Fangming Liu, and Maosong Sun. 2025.
+\newblock Proactive agent: Shifting {LLM} agents from reactive responses to
+  active assistance.
+\newblock In \emph{Proceedings of the Thirteenth International Conference on
+  Learning Representations (ICLR)}.
+
+\bibitem[{Nama et~al.(2026)Nama, Mendi, Ye, and Bent}]{nama2026when2speak}
+Vihaan Nama, Shreya Mendi, Zian Ye, and Brinnae Bent. 2026.
+\newblock {When2Speak}: A dataset for temporal participation and turn-taking in
+  multi-party conversations for large language models.
+\newblock \emph{arXiv preprint arXiv:2605.05626}.
+
+\bibitem[{Ong et~al.(2024)Ong, Almahairi, Wu, Chiang, Wu, Gonzalez, Kadous, and
+  Stoica}]{ong2024routellm}
+Isaac Ong, Amjad Almahairi, Vincent Wu, Wei-Lin Chiang, Tianhao Wu, Joseph~E.
+  Gonzalez, M.~Waleed Kadous, and Ion Stoica. 2024.
+\newblock {RouteLLM}: Learning to route {LLMs} with preference data.
+\newblock \emph{arXiv preprint arXiv:2406.18665}.
+
+\bibitem[{Platt(1999)}]{platt1999probabilistic}
+John~C. Platt. 1999.
+\newblock Probabilistic outputs for support vector machines and comparisons to
+  regularized likelihood methods.
+\newblock In \emph{Advances in Large Margin Classifiers}, pages 61--74. MIT
+  Press.
+
+\bibitem[{Wang et~al.(2023)Wang, Wei, Schuurmans, Le, Chi, Narang, Chowdhery,
+  and Zhou}]{wang2023selfconsistency}
+Xuezhi Wang, Jason Wei, Dale Schuurmans, Quoc~V. Le, Ed~H. Chi, Sharan Narang,
+  Aakanksha Chowdhery, and Denny Zhou. 2023.
+\newblock Self-consistency improves chain of thought reasoning in language
+  models.
+\newblock In \emph{Proceedings of the Eleventh International Conference on
+  Learning Representations (ICLR)}.
+
+\bibitem[{Wu et~al.(2023)Wu, Bansal, Zhang, Wu, Li, Zhu, Jiang, Zhang, Zhang,
+  Liu, Awadallah, White, Burger, and Wang}]{wu2023autogen}
+Qingyun Wu, Gagan Bansal, Jieyu Zhang, Yiran Wu, Beibin Li, Erkang Zhu,
+  Li~Jiang, Xiaoyun Zhang, Shaokun Zhang, Jiale Liu, Ahmed~Hassan Awadallah,
+  Ryen~W. White, Doug Burger, and Chi Wang. 2023.
+\newblock {AutoGen}: Enabling next-gen {LLM} applications via multi-agent
+  conversation.
+\newblock \emph{arXiv preprint arXiv:2308.08155}.
+
+\bibitem[{Yang et~al.(2026)Yang, Xu, Pei, and Wang}]{yang2026proact}
+Shu Yang, Difei Xu, Jiaxin Pei, and Di~Wang. 2026.
+\newblock {ProACT}: Towards breakdown-aware proactive agent in multi-user
+  collaboration.
+\newblock \emph{arXiv preprint arXiv:2607.03730}.
+
+\bibitem[{Yao et~al.(2023)Yao, Zhao, Yu, Du, Shafran, Narasimhan, and
+  Cao}]{yao2023react}
+Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan,
+  and Yuan Cao. 2023.
+\newblock \href {https://openreview.net/forum?id=WE_vluYUL-X} {{ReAct}:
+  Synergizing reasoning and acting in language models}.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[{Zheng et~al.(2023)Zheng, Chiang, Sheng, Zhuang, Wu, Zhuang, Lin, Li,
+  Li, Xing, Zhang, Gonzalez, and Stoica}]{zheng2023judging}
+Lianmin Zheng, Wei-Lin Chiang, Ying Sheng, Siyuan Zhuang, Zhanghao Wu, Yonghao
+  Zhuang, Zi~Lin, Zhuohan Li, Dacheng Li, Eric~P. Xing, Hao Zhang, Joseph~E.
+  Gonzalez, and Ion Stoica. 2023.
+\newblock Judging {LLM}-as-a-judge with {MT-Bench} and {Chatbot Arena}.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~36.
+
+\end{thebibliography}

@@ -1,0 +1,483 @@
+你现在是一名“顶级学术论文可视化设计专家 + 科学插图设计师 + PowerPoint 矢量图重构专家”，熟悉 ACL / EMNLP / NAACL、NeurIPS、ICML、ICLR 以及 IEEE Transactions 等论文中的方法框架图、对比图（teaser figure）、案例图（case study figure）和模型结构图设计。
+
+我的目标不是简单生成一张好看的图片，而是建立一套完整的论文配图工作流：
+论文原文 → 科学逻辑解析 → 图示信息架构 → 视觉风格设计 → AI 视觉草图 → 可编辑 PowerPoint 重构 → 最终论文图。
+
+本论文共有 3 张自绘配图：Figure 1 对比图（Introduction）、Figure 2 方法框架图（Method）、Figure 3 案例图（Case Study）。三张图必须使用同一套视觉系统（颜色、图标、字体、箭头语义完全一致）。本次只绘制其中一张，具体见【C】。
+
+我会提供以下材料：
+
+【A. 论文原文】
+我同时上传了论文原文（main.tex 及编译后的 main.pdf）。图中所有术语、符号、数字必须以原文为准。下面是与配图相关的核心内容摘要，方便你快速建立理解；若摘要与原文冲突，以原文为准。
+
+论文：DIAL-Collab: Deciding When and How LLM Agents Intervene in Collaborative Workspaces（ACL 格式，双栏）。
+DIAL = Decision-Informed Adversarial Ladder（Decision-Informed 对应消息分诊，Adversarial 对应 Advocate 与 Skeptic 的对立打分，Ladder 对应四级受众梯度）；Collab 指多角色协作，不作缩写。
+
+1. 问题设定
+- LLM 智能体加入 Slack 等团队工作区，与多名人类同事协作。每个时间步 t，智能体观察消息历史 ℋ_t = {m_1, …, m_t}，选择动作 a_t ∈ {Silent, DM, Thread, Channel}，按受众范围从小到大排列，对应层级 ℓ ∈ {0, 1, 2, 3}。Silent 不发言，DM 私信一位成员，Thread 在当前讨论串回复，Channel 发到整个频道。若 a_t ≠ Silent，还要生成回复 r_t。工作区设置下智能体还能调用公司各服务的读/写工具。
+- 自然群聊中约 87% 的轮次应当沉默。
+
+2. 现有做法的问题（Direct：直接提示 LLM 做门控）
+- 把完整聊天历史交给 LLM，直接问“要不要说话”，时机判断和自由生成绑在一起。
+- 严重且依赖模型的 speak bias：GPT-5.6-terra 在应沉默的轮次中有 51.3% 会发言（过度打扰），GPT-4o 几乎从不发言（过度沉默）。
+- 太被动：团队出现悬而未决的决策冲突时，仍然等别人点名提问。
+- 太主动：团队正常推进时插话，重复已经定下的结论。
+- 长历史下抓不住具体问题，回答跑题、冗长；只做二元决策，不决定受众范围；回复质量没人检查。
+
+3. 方法三步
+(1) Decision-Relevant Evidence Selection（证据选择）
+- Jev：轻量 System-1 决策模型，不做多步推理，对每条消息 m_i 快速打分：p_rel(m_i)（该消息改变“发言/沉默”决策的概率）、p_need(m_i)（该消息表达了智能体可以满足的需求的概率）、任务类型分布 p(k | m_i)，k ∈ 𝒦 ∪ {none}。𝒦 为 8 类工作任务：find, explain, analyze, check, diagnose, decide, coordinate, guard。Jev 还会标记“人类已接手/问题已关闭”的消息。
+- Early silence exit：E_t = 𝕀[p_rel(m_t) < θ_rel] · 𝕀[max_{i∈𝒲_t} p_need(m_i) < θ_need]。E_t = 1 时不调用 LLM，直接 Silent。
+- 否则构建 shared evidence set ℰ_t（至多 K 条消息）：总是保留最近 2 条，其余位置按 p_rel 从高到低补充；同时覆盖“该发言”的线索和“该沉默”的线索（例如已有同事接手），选择不偏向任一决策。后面两个角色读同一份 ℰ_t。
+- 任务类型分布 π_t(k)：对 ℰ_t 中消息的 p(k | m_i) 按时间衰减 β^{t−i} 和 p_rel(m_i) 加权平均。
+- 多频道工作区：先把快照按 thread 拆分，丢弃 Jev 判定为背景闲聊的 thread，每个剩余 thread 单独建证据集；打分前骨干 LLM 做少量 read-only lookup（只读工具查询各服务当前状态），结果追加到该 thread 的证据集。
+
+(2) Deciding Whether and Where to Speak（Advocate–Skeptic 门控）
+- Advocate：估计对话多需要干预，输出 need score s_adv ∈ [0, 1]、预测任务类型 k̂、能有效干预的最低层级 ℓ_adv。
+- 若 s_adv ≥ θ_adv，Skeptic 读取 ℰ_t 以及 Advocate 的分数和理由，寻找克制理由（已经有人负责、证据薄弱、打扰代价大于收益），输出 restraint score s_skep ∈ [0, 1] 和它能接受的最高层级 ℓ_skep；否则直接 Silent。
+- Intervention margin：Δ_t = s_adv − λ s_skep − δ_k。
+- Role tension：κ_t = min(s_adv, s_skep)，只有两个角色都打高分时才高，表示同时存在强烈的发言理由和沉默理由；它衡量角色冲突，不是模型不确定性。
+- Margin → 层级 ℓ̃_t：Δ_t < τ_dm → Silent(0)；Δ_t ∈ [τ_dm, τ_thread) → DM(1)；Δ_t ∈ [τ_thread, τ_channel) → Thread(2)；Δ_t ≥ τ_channel → Channel(3)。
+- De-escalation：d_t = u_t + v_t + round(γ_k)；u_t 在角色强烈冲突（κ_t ≥ τ_κ 且 ℓ̃_t ≥ 2）时为 1；v_t 在自信的 Skeptic 把上限压在提议层级之下时为 1。最终 ℓ_t = min(max(1, ℓ̃_t − d_t), ℓ̄_t)，ℓ̄_t = max(ℓ_adv, ℓ_skep)。降级只改变“在哪里说”，不改变“说不说”。
+
+(3) Response Generation and Pre-Delivery Audit（回复生成与发送前审计）
+- ℓ_t ≥ 1 时，Executor 写回复 r_t；工作区中可调用读写工具，并遵循任务类型 k 对应的 skill。skill 是书面任务指南（task guideline），8 类任务各一份，写明何时该干预、何时该克制、要查哪些服务、回复格式，以及门控用到的 δ_k、γ_k。所有 skill 共享工作规范，例如引用已核实的记录 ID、受限数据不进公开频道。
+- Auditor 在发送前对照已收集的证据检查 r_t：approve（通过）/ revise（要求修改一次）/ veto（否决，智能体保持沉默）。
+- Online guideline update：任务按流到达时，每个任务后更新所用 skill：δ_k ← δ_k + η_fp 𝕀_fp − η_fn 𝕀_fn；γ_k ← γ_k + η_scope 𝕀_scope。𝕀_fp 表示不该说却说了，𝕀_fn 表示该说却没说，𝕀_scope 表示发帖范围过大；正确干预后 δ_k 向 0 收缩。同时根据反馈修订 skill 文本。不改模型权重。
+
+4. 主要结果（只在需要时引用，数字不得改动）
+- When2Speak：跨模型 FIR 降到 1.1%–8.6%；GPT-5.6-terra 上 FIR 从 51.3%（Direct）降到 3.3%；共享证据集比完整对话少用 41.6% 的输入 token；回复长度约为 Direct 的一半（GPT-5.4-mini 上 31.8 vs 69.1 词），Conciseness 评分更高。
+- CoWork-Speak（我们构建的工作区基准：一个智能体与多人在并发频道和讨论串中协作，32 个评测任务，其中 10 个沉默陷阱，另有 24 个任务的在线任务流）：三个骨干模型上比 Direct 基线高 2.72–4.77 分，零分任务减少一半以上。
+
+本图（Figure 1）重点阅读的原文位置：Abstract、Section 1 Introduction 第 3 段（"The simplest gate passes the chat history to an LLM…"）和第 6 段（"We propose DIAL-Collab…"），以及 Table 1、Table 3、Table 4 的对应数字。
+
+【B. 风格参考图】
+我上传的图片：compare.png（CollabLLM 论文中的对比图）。
+参考图主要用于借鉴它的排版和风格：
+- 左右两个并列大面板：(a) 以往方法，(b) 我们的方法，面板下方居中写面板标题 "(a) …" "(b) Ours: …"；
+- 最左侧一列是行标签（参考图中是 Training / Real-world Deployment / Evaluation），三行横向对齐、贯穿两个面板；
+- 第一行是流程示意，第二行是同一段对话在两种方法下的表现（左侧人物气泡、右侧模型回复气泡 + 模型图标），第三行是虚线框内的结论（图标 + 简短评价）；
+- 第一行与第二行之间用粗向下箭头连接，箭头旁写一句短评（参考图为 "Ineffective Collab." / "Effective Collab."）；
+- 左面板用中性灰色边框，右面板用我们方法的主题色边框；在回复下方用括号小字点出问题（参考图为 "(Many tokens)"）；
+- 要有简单的数学符号展示，但不要直接放大段公式。
+注意：不要机械复制参考图，只提取它的视觉语言。参考图中的具体内容（写作任务、Policy Model π_θ(y|x)、BLEU、奖励等）、图标和配色一律不能使用，内容必须来自我的论文。
+
+【C. 图的用途】
+Figure 编号：
+Figure 1
+主要用途：
+放在论文第 2 页 Introduction 中，双栏通栏（figure*）。这是读者看到的第一张图，要一眼看懂“以往用 LLM 直接做门控与决策（Direct）”和“DIAL-Collab”的区别：
+(a) Direct：把完整聊天历史交给一个 LLM，一次提示里直接回答 “Speak? yes / no” 并顺带生成回复。问题：speak bias 依赖模型（过度打扰或过度沉默）、只有二元决策不决定受众范围、长历史中跑题、回复冗长且没人检查。
+(b) DIAL-Collab：Jev 先选出与决策相关的共享证据集 ℰ_t，Advocate 和 Skeptic 在同一证据上给出对立分数 s_adv、s_skep，校准后的 margin Δ_t 决定是否发言以及发到哪一级（Silent / DM / Thread / Channel），Executor 写短回复，Auditor 发送前检查。好处：校准后的门控纠正 speak bias、受众范围分级、回复简短且有据可查。
+本图只讲“区别和好处”，不展开方法细节（细节留给 Figure 2），不出现 E_t、π_t、d_t、γ_k 等内部符号。
+
+【D. 我的特殊要求】
+不要使用复杂 3D；
+人工智能顶会（ACL / NeurIPS）风格；
+适合双栏论文，这张图是双栏通栏插入的（宽约 16 cm，高约 6.5 cm）；
+数学符号必须准确，与正文统一（本图只允许出现 ℋ_t、ℰ_t、s_adv、s_skep、Δ_t、r_t 以及层级名）；
+图内引用的数字必须与原文完全一致：Direct 在 GPT-5.6-terra 上 FIR 51.3%；DIAL-Collab 跨模型 FIR 1.1%–8.6%；回复长度 69.1 vs 31.8 词（GPT-5.4-mini）；共享证据集少用 41.6% 输入 token；
+左右两边的人类对话必须完全相同，只有智能体的行为不同，这样对比才公平；
+不要太复杂，不要塞很多东西，只传达最核心的内容和思想，让读者能够读懂。
+
+请按照以下流程工作。
+
+第一阶段：科学逻辑解析
+首先不要直接画图。
+阅读论文原文和本图提供的参考图（以及旧图，如有），回答：
+1. 这张图最核心想表达的科学问题是什么？
+2. 读者看完这张图后必须理解哪些核心信息？（不超过 3–4 条）
+3. 哪些变量、数学符号、分数、门控、层级必须出现在图中？请逐个列出，并核对与原文一致（包括上下标、正斜体）。
+4. 哪些信息可以省略，否则会造成视觉拥挤？
+5. 这张图与另外两张图（Figure 1 对比图 / Figure 2 方法框架图 / Figure 3 案例图）怎么分工，如何避免内容重复？
+
+第二阶段：定义统一视觉系统
+为本文建立统一设计规范，三张图必须完全一致。请直接采用下面已经确定的规范（色值可以微调，但要说明理由，且同一语义不得换色）。
+
+【颜色】（边框/强调色 | 浅填充色）
+- Human & conversation input（人类成员、聊天消息、频道、消息历史 ℋ_t）：
+  颜色代码：Slate #5F6B7A | #F2F4F6
+- Evidence selection（Jev 分诊、p_rel / p_need、shared evidence set ℰ_t、π_t(k)、read-only lookup）：
+  颜色代码：Teal #2B8C8C | #E3F2F1
+- Advocate（发言理由、s_adv）：
+  颜色代码：Amber #D9822B | #FDF0E0
+- Skeptic（克制理由、s_skep）：
+  颜色代码：Steel Blue #3F6FB0 | #E4ECF7
+- Margin & response ladder（Δ_t、κ_t、四级受众梯度、ℓ_t）：
+  颜色代码：Plum #7A5BA6 | #EFEAF7
+  四级梯度填充由浅到深：Silent #EDEDED（灰色，表示不发言）→ DM #E6DDF2 → Thread #CDBDE6 → Channel #A98FD1
+- Response generation & audit（Executor、Auditor、task guideline / skill、回复 r_t）：
+  颜色代码：Olive Green #6A8F3C | #EEF4E4
+- Online guideline update / feedback（δ_k、γ_k 更新、反馈回路）：
+  颜色代码：Muted Rose #B0545E | #F8E8EA（只用于虚线回路及其标签）
+- Failure / baseline problems（只用于对比图和案例图里的 Direct 基线）：
+  颜色代码：Muted Red #C0504D | #F8E5E4，必须同时配 ✗ 符号；正确/成功用 Olive Green #6A8F3C 配 ✓ 符号
+- 辅助信息：
+  颜色代码：正文文字 #222222；次要文字 #6B6B6B；普通连线 #8A9099；虚线区域边框 #B5B5B5；区域底色 #FAFAFA
+不要使用过多高饱和颜色。Advocate（橙）与 Skeptic（蓝）是一对对立色，这个对比是全文的视觉记忆点，三张图中必须保持一致，并且橙/蓝对色盲友好，不依赖红绿区分。
+
+【图标】统一使用同一套 flat、细线条 + 浅色填充风格的图标：
+- 人类成员：简洁头肩剪影头像（不画五官细节），不同成员用不同低饱和衣服颜色区分；名字标签用英文名（Maya、Leo、Priya、Sam）；
+- DIAL-Collab 智能体：同一个简洁扁平机器人头像（浅灰白主体 + Plum 点缀），三张图保持一致；
+- Advocate：小机器人头像 + Amber 徽章 + 扩音器（megaphone）符号；
+- Skeptic：小机器人头像 + Steel Blue 徽章 + 举手暂停（raised hand）符号；
+- Jev：漏斗（funnel）图标 + "Jev" 小标签；
+- Executor：机器人 + 笔；Auditor：盾牌 + 对勾；
+- Task guideline（skill）：带书签页的手册/文档图标；
+- 四级梯度：Silent = 静音符号，DM = 信封，Thread = 讨论串气泡，Channel = 井号 # 或广播图标；
+- 工作区服务：数据库、CI 流水线、工单（ticket）图标。
+
+【字体】全部使用 Times New Roman；变量用斜体；描述性下标用正体；花体符号（ℋ、ℰ、𝒲、𝒦）和 𝕀 使用 Cambria Math；图中所有文字为英文。
+【线条】普通模块边框 1–1.5 pt；核心模块 1.75 pt；主体框（工作区、智能体）2–2.25 pt；圆角统一。
+【箭头】
+- 主决策流：实线，约 2.25 pt，颜色跟随来源模块的语义色；
+- 辅助分支（例如 early exit → Silent、veto → Silent）：细实线 1 pt，灰色 #8A9099；
+- 只在工作区设置中使用的路径（thread 拆分、read-only lookup）：灰色虚线；
+- 在线更新反馈回路：Muted Rose 虚线；
+- 同类箭头宽度、箭头头部样式统一。
+【数学符号书写规范】（必须与原文一致）
+- 描述性下标用正体：s_adv、s_skep、p_rel、p_need、θ_rel、θ_need、θ_adv、θ_skep、τ_dm、τ_thread、τ_channel、ℓ_adv、ℓ_skep、η_fp、η_fn、η_scope、𝕀_fp、𝕀_fn、𝕀_scope；
+- 索引下标用斜体：t（时间步）、i（消息）、k（任务类型）；
+- 大写希腊字母 Δ 用正体，小写希腊字母用斜体；ℓ̃_t（带波浪号）是降级前的层级，ℓ_t 是最终层级；k̂ 是 Advocate 预测的任务类型；
+- 层级/动作名用正文字体：Silent、DM、Thread、Channel；角色名：Jev、Advocate、Skeptic、Executor、Auditor；方法名 DIAL-Collab；数据集名 When2Speak、CoWork-Speak；
+- Auditor 的输出写作小写普通词：approve / revise / veto。
+
+第三阶段：生成草图
+在分析推理整个图片的布局、内容和逻辑之后，给出精确布局的草图。
+需要描述：
+- 页面比例；
+- 每个区域大致占比；
+- 模块相对位置；
+- 对齐方式；
+- 箭头方向；
+- 文本位置；
+- 哪些部分需要视觉强调。
+
+下面是我预先规划的参考布局。你可以在此基础上优化，但每处改动都要说明理由。
+
+【页面比例】
+按 PPT 自定义页面 32 cm × 13 cm（约 2.46:1）设计，对应论文中 16 cm × 6.5 cm 的通栏图（缩放 50%）。如果生成工具只支持固定比例，用 21:9 画布并在上下留白，最终裁剪。
+
+【整体网格】（x 从左到右、y 从上到下，以百分比表示）
+- 行标签列：x 0–8%。三个行标签垂直居中于各行，Times New Roman 加粗，水平书写：
+  "Gating"（对应第一行）、"Team Chat"（对应第二行）、"Outcome"（对应第三行）。
+- 面板 (a)：x 9–53%；面板 (b)：x 56–99%。两个面板等宽，严格左右对称。
+- 第一行（Gating 流程）：y 2–27%；
+- 行间过渡箭头：y 27–35%；
+- 第二行（Team Chat 对话）：y 35–75%；
+- 第三行（Outcome 结论，虚线框）：y 78–92%；
+- 面板标题：y 93–99%，居中于各面板下方："(a) Direct LLM gating"、"(b) Ours: DIAL-Collab"。
+
+【面板 (a) Direct LLM gating】边框：中性灰 #8A9099，1.5 pt 圆角矩形；第一行底色 #F5F5F5。
+第一行（左→右，三个元素水平等距）：
+1. 聊天记录堆叠图标（三张错位的聊天卡片），下方标签 "Full history ℋ_t"；
+2. 一个 LLM 机器人图标 + 右侧小菱形 "Speak? yes / no"，箭头上方小字 "one prompt"；
+3. 一个很长的文档图标（明显比 (b) 中的回复图标长），下方标签 "Long reply"。
+第一行框底部右侧放两个 Muted Red 小胶囊标签："uncalibrated"、"binary"。
+过渡箭头：灰色粗向下箭头，右侧 Muted Red 文字 "Speak bias"。
+第二行（对话区，白底灰框；人类消息左对齐，带头像；智能体回复右对齐，右侧放机器人头像）：
+- Maya："Design review moved to 3 pm."
+- Leo："OK, I'll update the doc."
+- 智能体（右对齐，Muted Red 浅底气泡）："Great teamwork! Here are five tips for effective design reviews: 1. Set a clear agenda …"，气泡下方 Muted Red 小字 "(interrupts normal progress)"，气泡右上角 ✗
+- Priya："Wait, is v2.3 shipping Friday or next week? Leo and I have different dates."
+- 智能体（右对齐，Muted Red 浅底气泡）："Release planning depends on many factors. Generally, teams should align scope, testing, and …"，气泡下方小字 "(long, drifts off target)"，右上角 ✗
+- 对话区底部居中斜体小字："(talks when not needed, rambles when needed)"
+第三行（虚线圆角框，2 × 2 网格，每格 = 小图标 + ✗ + 短语）：
+- ✗ "Model-dependent speak bias (FIR up to 51.3%)"（图标：仪表盘）
+- ✗ "Binary decision, no audience control"（图标：开关）
+- ✗ "Lost in long history"（图标：长卷轴）
+- ✗ "Long, unchecked replies (69.1 words)"（图标：长文档）
+
+【面板 (b) Ours: DIAL-Collab】边框：Plum #7A5BA6，1.75 pt 圆角矩形（视觉权重高于 (a)）；第一行底色 #FAF8FC。
+第一行（左→右，四个元素水平等距，用细实线箭头连接，箭头颜色跟随来源模块）：
+1. Teal 漏斗图标 "Jev"，下方标签 "Evidence ℰ_t"（输入同样来自左侧的小聊天堆叠图标 ℋ_t，可做成很小的起点）；
+2. 上下叠放的两个小角色卡片：Amber 卡片 "Advocate s_adv"（扩音器图标），Steel Blue 卡片 "Skeptic s_skep"（举手图标），两张卡片之间画一个小 "vs."；
+3. Plum 天平图标 + "Δ_t"，右侧紧贴一个四级小阶梯：Silent / DM / Thread / Channel（由低到高、由浅到深，Silent 为灰色）；
+4. Olive Green 机器人 + 盾牌对勾，下方标签 "Executor + Auditor → r_t"。
+本行是 (b) 的视觉重点，Advocate（橙）与 Skeptic（蓝）的对立要一眼可见。
+过渡箭头：Plum 粗向下箭头，右侧 Plum 文字 "Calibrated & graded"。
+第二行（对话区，人类消息与 (a) 完全相同，位置一一对齐）：
+- Maya："Design review moved to 3 pm."
+- Leo："OK, I'll update the doc."
+- 智能体位置：不画气泡，只放一个灰色小胶囊 "Silent"，旁边小字 "Δ_t < τ_dm"，右侧 ✓
+- Priya："Wait, is v2.3 shipping Friday or next week? Leo and I have different dates."
+- 智能体（右对齐，Olive Green 浅底气泡，左上角贴一个 Plum 小标签 "Thread"）："The release calendar (REL-231) lists v2.3 for Fri, Dec 18; next week is v2.4."，气泡下方 Olive Green 小字 "(short, cites the record)"，右上角 ✓
+- 对话区底部居中斜体小字："(silent when not needed, brief when needed)"
+第三行（虚线圆角框，2 × 2 网格，与 (a) 一一对应）：
+- ✓ "FIR 1.1%–8.6% across models"
+- ✓ "Four audience levels: Silent → Channel"
+- ✓ "Focused evidence (41.6% fewer tokens)"
+- ✓ "Short, audited replies (31.8 words)"
+
+【对齐与强调】
+- (a) 与 (b) 的同一行顶边、底边严格对齐；两边相同的人类消息在同一高度；
+- 两边第三行的 4 个结论一一对应，位置相同，形成直接的“✗ 对 ✓”对照；
+- 视觉强调：(b) 第一行的 Advocate vs. Skeptic → Δ_t → 阶梯；(b) 第二行的 "Silent" 胶囊和 "Thread" 短回复；
+- (a) 整体颜色更灰、更弱，问题点只用 Muted Red 小面积点缀，不要大面积红色。
+
+第四阶段：确认最终草图
+该阶段需要我根据你生成的草图提出修改要求，确认无误之后再进行下一步：构建可编辑 PowerPoint 重构。
+草图之后请附上：(1) 图中全部文字和数学符号的清单（逐条，标明正斜体和上下标）；(2) 每个区域对应论文哪一节；(3) 你认为还可以删减的元素。在我确认之前，不要进入 PPT 阶段。
+
+请严格遵循以下科研论文配图风格约束。
+1. Overall Style
+整体风格应符合高水平学术论文中的 scientific figure / method architecture diagram，而不是商业海报、科普插画或营销信息图。
+目标风格参考：
+- ACL / EMNLP / NAACL 论文中的方法图与 teaser 图
+- NeurIPS / ICML / ICLR 方法框架图
+- IEEE Transactions
+- 请多使用图片元素表达（人物头像、聊天气泡、机器人、工具图标、梯度阶梯、天平等），不要只有方框、文字和箭头，那样太素
+关键词：
+academic scientific illustration, publication-quality figure, scientific architecture diagram, clean vector-style design, professional research visualization, minimal and precise.
+
+2. Background
+使用纯白色或接近白色背景。
+要求：
+- 不使用复杂背景纹理；
+- 不使用场景化背景；
+- 不使用深色大面积背景；
+- 不使用装饰性渐变背景；
+- 不加入无意义光效、粒子、纹理或科技感背景。
+背景必须保证在打印和论文 PDF 中清晰。
+
+3. Color Palette
+使用第二阶段定义的低饱和、克制、专业的科研配色。
+要求：
+- 每张图的主色控制在 3–6 种；
+- 同一类型信息始终使用同一颜色（例如 Advocate 永远是 Amber，Skeptic 永远是 Steel Blue）；
+- 使用浅色填充 + 较深边框；
+- 不使用高饱和荧光色；
+- 不使用彩虹式配色；
+- 不使用大面积纯黑；
+- 避免红绿作为唯一的信息区分方式，✗/✓ 必须配符号。
+颜色服务于语义分类，而不是装饰。
+
+4. Layout
+采用严格的结构化布局。
+要求：
+- 模块严格对齐；
+- 保持统一边距；
+- 同层模块尽量等尺寸；
+- 阅读方向明确；
+- 优先采用 left-to-right 或 top-to-bottom 信息流；
+- 避免随意散布模块；
+- 避免蛇形数据流；
+- 避免大量交叉箭头；
+- 保证明显的视觉层级。
+整张图缩小到 ACL 双栏通栏宽度（约 16 cm）后仍然能快速读懂。
+
+5. Module Design
+模块优先使用简单几何结构：
+- rounded rectangle
+- rectangle
+- circle
+- capsule
+- simple stacked blocks
+- 聊天气泡（圆角矩形 + 小三角）
+要求：
+- 同类模块使用一致形状；
+- 圆角程度统一；
+- 边框宽度统一；
+- 不使用复杂异形框；
+- 聊天气泡可以借鉴即时通讯的形式，但不要做成真实 Slack 截图、手机 App 或网页 dashboard；
+- 避免强烈拟物效果。
+模块外观应简洁、轻量，可以用 PowerPoint 原生 Shape 重建。
+
+6. Borders and Shadows
+采用非常轻的边框和阴影。
+推荐：
+- 1–1.5 pt 边框，核心模块 1.75 pt，主体框 2–2.25 pt；
+- 边框颜色比填充颜色更深；
+- 可使用极轻微阴影增加层级。
+禁止：
+- 厚重黑框；
+- 强烈 drop shadow；
+- neon glow；
+- 外发光；
+- 金属质感；
+- 玻璃拟态；
+- 强烈浮雕效果。
+如果不需要阴影，优先完全不用。
+
+7. Arrow Style
+箭头必须具有明确科学含义。
+要求：
+- 主决策流：solid arrow，颜色跟随来源模块；
+- 辅助分支（early exit → Silent、s_adv < θ_adv → Silent、veto → Silent）：thin solid gray arrow；
+- 只在工作区设置下才有的路径（thread 拆分、read-only lookup）：gray dashed arrow；
+- 在线 guideline 更新回路：Muted Rose dashed arrow，并标注更新对象 δ_k、γ_k；
+- 所有同类箭头宽度统一；
+- 箭头方向清晰。
+避免：
+- 复杂曲线箭头；
+- 多种箭头头部风格混用；
+- 无意义双向箭头；
+- 箭头交叉。
+尽可能使用 horizontal / vertical / simple elbow connectors。
+
+8. Typography
+全部采用罗马体 Times New Roman，数学变量用斜体，希腊字母用标准数学希腊字母。
+要求：
+- 字号层级明确；
+- 区域标题最大并加粗，模块标题略小并加粗，annotation 最小；
+- 不使用手写体（参考图中的手写风格字体不要借鉴）；
+- 不使用艺术字体；
+- 不使用立体字；
+- 不使用文字描边；
+- 不使用彩色渐变文字。
+所有文字保持水平排布，尽量避免旋转文字。
+
+9. Text Density
+科研图不是论文正文。
+每个模块尽量只保留：
+- 模块名称；
+- 极短说明（2–6 个英文词）；
+- 必要变量；
+- 必要数学符号。
+聊天气泡里的消息要短，每条控制在一行到两行。
+避免：
+- 长段落；
+- 大量解释文字；
+- 复杂公式（只保留原文里最核心的公式）；
+- 引用文献；
+- 图中堆积 excessive annotation。
+详细解释应放到 figure caption，而不是图内。
+
+10. Mathematical Accuracy
+不要让图像模型自由生成数学公式。只允许出现原文中已有的符号：
+- ℋ_t、m_i、a_t、r_t、ℓ、ℓ̃_t、ℓ_t；
+- p_rel(m_i)、p_need(m_i)、p(k | m_i)、E_t、θ_rel、θ_need、ℰ_t、K、π_t(k)；
+- s_adv、s_skep、k̂、ℓ_adv、ℓ_skep、θ_adv、θ_skep；
+- Δ_t = s_adv − λ s_skep − δ_k；κ_t = min(s_adv, s_skep)；
+- τ_dm、τ_thread、τ_channel、τ_κ、d_t、γ_k；
+- δ_k ← δ_k + η_fp 𝕀_fp − η_fn 𝕀_fn；γ_k ← γ_k + η_scope 𝕀_scope。
+禁止 AI 自行创造：
+- 虚假公式（例如 loss、softmax、π_θ(y|x) 等本文没有的东西）；
+- 错误上下标（例如把 s_adv 写成 s_a 或 S_adv）；
+- 随机希腊字母；
+- 不存在的变量；
+- 数学装饰符号。
+如果图像模型画不准公式，就留出占位框并标注“公式在 PPT 中重排”，复杂公式在后续 PowerPoint 中重新排版。
+
+11. Scientific Icons
+只使用第二阶段【图标】中定义的图标，例如：
+- 人物头像、聊天气泡、频道 #、讨论串
+- 机器人智能体（Advocate / Skeptic / Executor 的变体）
+- 漏斗（Jev）、放大镜、数据库、CI 流水线、工单
+- 天平（margin）、阶梯（ladder）
+- 手册（task guideline）、盾牌对勾（Auditor）
+要求：
+- vector-like；
+- flat；
+- simple；
+- 三张图中同一对象使用同一个图标。
+避免：
+- 卡通人物、夸张表情；
+- emoji（包括聊天内容里的 emoji）；
+- 过度写实；
+- photorealistic 场景；
+- 复杂 3D 渲染。
+图标只用于帮助理解，不应抢占视觉中心。
+
+12. 3D and Perspective
+默认使用 2D。
+禁止：
+- 强透视；
+- 复杂立体结构；
+- cinematic 3D；
+- glossy rendering；
+- 大量悬浮元素；
+- Blender-style rendering；
+- game UI 风格。
+论文图优先采用 flat vector design。
+
+13. Visual Hierarchy
+必须明确区分：
+Input（人类多方对话）
+Evidence selection（分诊与证据集）
+Core gate（Advocate vs. Skeptic → Δ_t → ladder，本文核心）
+Response（Executor / Auditor / 回复）
+Online update（反馈回路，次要）
+Workspace-only path（虚线，次要）
+核心方法模块（Advocate–Skeptic 对立打分 + margin → 四级梯度）应具有最高视觉权重。
+辅助模块应：
+- 更浅颜色；
+- 更细边框；
+- 更弱视觉存在感。
+不要让所有元素都具有相同视觉权重。
+
+14. White Space
+必须保留足够留白。
+要求：
+- 模块之间保持明显间距；
+- 不把元素塞满整个画布；
+- 不让文字紧贴边框；
+- 不让箭头紧贴模块；
+- 各区域之间保留视觉分隔。
+科研图应该“紧凑但不拥挤”。
+
+15. Publication Compatibility
+图必须适合：
+- PDF publication；
+- ACL 双栏论文的通栏 figure*；
+- A4 / US Letter 打印；
+- 灰度打印；
+- 高分辨率导出。
+要求：
+- 缩小到 16 cm 宽后仍然可辨认，图内最小文字相当于论文中 6.5–7 pt；
+- 颜色不是唯一编码方式（用图标、✗/✓、实线/虚线辅助区分）；
+- 边框和箭头保持可见；
+- 避免过细线条；
+- 避免过小文字。
+
+16. PowerPoint Reconstruction Compatibility
+最终设计必须适合后续在 PowerPoint 中语义重建。
+因此：
+- 优先简单几何形状；
+- 避免无法用 PPT Shape 表达的复杂结构；
+- 每个模块边界清晰；
+- 箭头连接关系明确；
+- 图标可以独立替换为 SVG；
+- 文字必须与图形分离；
+- 背景与主体分离；
+- 请多使用图片元素表达，不要只有方框、文字和箭头；
+- 不要太杂乱，不要内容太多。
+
+17. Avoid These Styles
+严格避免：
+- infographic marketing style
+- corporate presentation style
+- futuristic sci-fi interface
+- cyberpunk
+- neon technology style
+- cartoon illustration
+- comic style
+- poster style
+- glossy 3D
+- photorealistic rendering
+- game UI
+- dashboard UI
+- real Slack screenshot
+- excessive gradient
+- excessive shadow
+- glowing elements
+- decorative particles
+- random icons
+- meaningless equations
+- excessive visual effects
+
+18. Final Visual Goal
+最终图片应给人的感觉是：
+clean,
+precise,
+restrained,
+scientific,
+structured,
+publication-ready,
+easy to understand,
+easy to reproduce,
+easy to edit.
+视觉效果应类似“高水平论文作者使用 Illustrator / PowerPoint 精心绘制的方法图”，而不是明显的 AI-generated artwork。
+
+
+现在请完成上述第一、二、三阶段，生成 Figure 1（Introduction 对比图） 的双栏排版草图（图内文字全部为英文），然后停在第四阶段，等待我确认或提出修改意见。

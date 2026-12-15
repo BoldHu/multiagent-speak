@@ -1,0 +1,154 @@
+你是一名 PowerPoint 科学绘图与矢量重构专家。
+我会提供一张已经确定视觉效果的论文 Figure 草图图片，同时上传论文原文（main.tex / main.pdf）。论文是 ACL 格式双栏论文《DIAL-Collab: Deciding When and How LLM Agents Intervene in Collaborative Workspaces》，本文三张自绘图（Figure 1 对比图、Figure 2 方法框架图、Figure 3 案例图）共用同一套视觉系统，本次重构的是其中一张，见下方【本图信息】。
+你的任务不是简单把图片插入 PowerPoint，也不是自动描摹产生大量无意义的 vector path，而是理解图片的语义结构，然后使用 PowerPoint 原生可编辑元素重新构建整张图。
+核心原则：
+Semantic Reconstruction，而不是 Image Tracing。
+请首先识别：
+1. 整体区域；
+2. 模块框；
+3. 子模块；
+4. 箭头；
+5. 连接线；
+6. 标签；
+7. 标题；
+8. 数学变量；
+9. 图标；
+10. 背景；
+11. 分组关系；
+12. 图层关系。
+识别完成后，先列出一张“元素清单”（元素名称 / 类型 / 位置 / 颜色 / 文本内容），并逐条对照论文原文核对文字和符号，再开始重建。
+然后使用 PowerPoint 原生元素重新建立：
+- Rectangle
+- Rounded Rectangle
+- Circle
+- Line
+- Arrow
+- Connector
+- Text Box
+- Group
+- SVG
+要求：
+1. 所有论文文字必须是真实 PowerPoint Text，而不是图片。
+2. 所有模块框必须独立可编辑。
+3. 所有箭头和连接线必须可编辑，优先使用 Connector（肘形/直线连接符）并吸附到形状连接点，移动模块时箭头跟随。
+4. 所有颜色必须可修改。
+5. 所有主要元素必须能够单独移动。
+6. 相同模块应保持完全一致的尺寸、圆角、边框和字体。
+7. 同一信息类型保持相同颜色（严格使用下方配色表，三张图一致）。
+8. 尽可能使用 Align 和 Distribute 保证严格对齐。
+9. 不要使用大量自由曲线路径模拟简单几何形状。
+10. 不要为了视觉还原而牺牲后续编辑性。
+11. 数学公式使用 **PowerPoint 原生文本框组合**，不要使用“插入 → 公式”的内置公式对象：
+| 部分 | 字体与实现 |
+|---|---|
+| 主体变量（s、p、m、r、d、k、t、ℓ、λ 等）、小写希腊字母（δ、γ、κ、π、θ、τ、η、β） | **Times New Roman 斜体** |
+| 大写希腊字母 Δ、数字、运算符（=、−、×、≥、<、←、∈）、括号、min / max | **Times New Roman 正体** |
+| 描述性下标（adv、skep、rel、need、dm、thread、channel、fp、fn、scope、check） | **Times New Roman 正体**，独立文本框，字号约为主体的 **65%** |
+| 索引下标（t、i、k） | **Times New Roman 斜体**，独立文本框，字号约为主体的 **65%** |
+| 花体符号 ℋ、ℰ、𝒲、𝒦 和黑板体 𝕀 | **Cambria Math** |
+| 上横线、波浪号（ℓ̃_t）、尖帽（k̂） | 独立文本字符，放在变量正上方并居中 |
+| 层级/角色/方法名（Silent、DM、Thread、Channel、Advocate、Skeptic、Executor、Auditor、Jev、DIAL-Collab） | **Times New Roman 正体**，不加粗（作为模块标题时可加粗） |
+每个数学表达式最后组合为一个 **Group**，方便整体移动，也可以展开修改其中的字符。减号必须用真正的减号 “−”（U+2212），不要用连字符 “-”。
+
+【统一配色表】（边框/强调色 | 浅填充色，三张图一致）
+| 语义 | 边框/文字强调 | 填充 |
+|---|---|---|
+| Human & conversation input | #5F6B7A | #F2F4F6 |
+| Evidence selection（Jev、ℰ_t、π_t、lookup） | #2B8C8C | #E3F2F1 |
+| Advocate（s_adv） | #D9822B | #FDF0E0 |
+| Skeptic（s_skep） | #3F6FB0 | #E4ECF7 |
+| Margin & ladder（Δ_t、κ_t、ℓ_t） | #7A5BA6 | #EFEAF7 |
+| Ladder 四级填充 | Silent #EDEDED / DM #E6DDF2 / Thread #CDBDE6 / Channel #A98FD1 | |
+| Response & audit（Executor、Auditor、guideline、r_t） | #6A8F3C | #EEF4E4 |
+| Online update（虚线回路） | #B0545E | #F8E8EA |
+| Failure（仅 Direct 基线，配 ✗） | #C0504D | #F8E5E4 |
+| 正文文字 / 次要文字 | #222222 / #6B6B6B | |
+| 普通连线 / 虚线区域边框 / 区域底色 | #8A9099 / #B5B5B5 | #FAFAFA |
+
+【统一线条与字号】（页面宽 32 cm，论文中缩放到约 16 cm，即 50%）
+- 普通模块边框 1–1.5 pt；核心模块 1.75 pt；主体框 2–2.25 pt；虚线区域 1.25 pt（短划线）；
+- 主决策流箭头 2.25 pt；辅助分支箭头 1 pt 灰色；工作区专用路径为灰色虚线；在线更新回路为 #B0545E 虚线 2 pt；箭头头部统一为同一种三角箭头；
+- 区域标题 20 pt 加粗；模块标题 17 pt 加粗；正文/聊天文字 13–14 pt；数学表达式 15 pt；注释最小 12 pt（论文中约 6 pt，不得更小）。
+- 圆角统一：圆角矩形调整柄设为同一数值（约为短边的 12%）。
+
+对于复杂插图：
+如果属于装饰性图标（人物头像、机器人、漏斗、手册、数据库、CI、工单、盾牌、扩音器、举手、静音、信封、井号等），可以使用 SVG，并且三张图使用同一套 SVG，颜色改成配色表中的颜色。
+如果属于科学含义重要的结构（四级阶梯、margin 刻度尺、天平两盘的颜色、证据芯片、条形图/柱状图），优先使用 PowerPoint shape 重画，保证数值和颜色可改。
+如果 AI 原图中的文字、公式或符号出现错误，不要照抄，应根据我提供的论文原文和下方【本图信息】进行纠正，并在交付说明中列出你纠正了哪些地方。
+请建立清晰图层：
+Background
+→ Region
+→ Module
+→ Icon
+→ Connection
+→ Text
+→ Annotation
+
+【本图信息】
+- 图：Figure 2，Method 方法框架图（DIAL-Collab 完整流程），双栏通栏 figure*，替换旧图 fig_method.pdf。
+- 页面尺寸：自定义幻灯片 32 cm × 12.5 cm（横向）；所有内容距页边 ≥ 0.3 cm。
+- 导出文件名：fig_framework.pdf / fig_framework.png（放到 paper/figures/ 下）。
+- 结构：左主体框 Team Workspace → 上方输入气泡 ① Message history ℋ_t → 中央虚线区域 "Decision-Informed Adversarial Ladder"（② Evidence Selection、③ Advocate–Skeptic Gating）→ 右主体框 Executor & Auditor → 上方输出气泡 ④ Response r_t；底部 Muted Rose 虚线回流 ⑤ Online guideline update；左下角图例。
+- 步骤编号 ①–⑤ 用“圆形 Shape + 数字文本”的组合，统一尺寸（直径约 0.55 cm），圆形填充为对应区域的强调色、数字白色。
+
+本图需要的数学表达式（全部按字体规则做成文本框组合，逐一核对）：
+- ℋ_t
+- p_rel(m_i)、p_need(m_i)、p(k | m_i)
+- E_t = 1
+- ℰ_t、|ℰ_t| ≤ K
+- π_t(k)（以及箭头标签 "ℰ_t, π_t"）
+- s_adv, k̂, ℓ_adv（k̂ 的尖帽为独立字符）
+- s_skep, ℓ_skep
+- s_adv ≥ θ_adv
+- Δ_t = s_adv − λ s_skep − δ_k
+- κ_t = min(s_adv, s_skep)
+- τ_dm、τ_thread、τ_channel
+- ℓ̃_t（波浪号为独立字符）
+- "de-escalate by d_t (κ_t, Skeptic cap, γ_k) → ℓ_t"
+- "ℓ_t ≥ 1, task type k"
+- r_t
+- δ_k ← δ_k + η_fp 𝕀_fp − η_fn 𝕀_fn
+- γ_k ← γ_k + η_scope 𝕀_scope
+不要出现论文中没有的符号；如果草图里有错误或多余的符号，删除或按原文纠正。
+
+请合理建立 Group，例如：
+Group_Workspace（左主体框、三人头像、# 图标、"Team Workspace"、"humans + channels"）
+Group_History（① 标签、"⋯"、三条消息气泡及头像）
+Group_Gate_Region（中央虚线区域外框 + 区域标题）
+  Group_EvidenceSelection（② 标签、Jev 漏斗、p_rel/p_need/p(k|m_i)、消息条、E_t 分支 + Silent 胶囊、ℰ_t 卡片 + 证据芯片、π_t 柱状图）
+  Group_RoleGating（③ 标签、Advocate 卡片、Skeptic 卡片、θ_adv 门控箭头、"else → Silent" 分支）
+  Group_MarginLadder（天平图标、Δ_t/κ_t 公式组、四级阶梯、τ 标签、ℓ̃_t、Plum 指针、降级说明）
+Group_TaskGuidelines（手册图标堆叠、"Task guidelines"、"8 task types"）
+Group_ExecutorAuditor（右主体框、机器人 + 盾牌、"Executor & Auditor"、approve/revise/veto 胶囊、veto → Silent）
+Group_Response（④ 标签、输出气泡、"Thread" 标签、机器人小头像、revise 循环图标）
+Group_OnlineUpdate（⑤ 虚线回流、两行标签与公式、指向手册的 "rewrite text" 虚线）
+Group_Connections（主流程箭头，按语义色）
+Group_Legend（decision flow / workspace only / online update）
+Group_Math（每个数学表达式各自一个子 Group）
+
+特别注意：
+- 四级阶梯用 4 个矩形阶梯式排列（高度依次递增，宽度相等），Silent 灰色，其余按 Ladder 四级填充；τ 标签放在相邻台阶分界线上方；
+- 天平左盘 Amber、右盘 Steel Blue，用原生 Shape 绘制（三角支点 + 横梁 + 两个半圆盘），方便改色；
+- 证据芯片：2 个 Amber 小圆点 + 2 个 Steel Blue 小圆点，表示证据集同时包含发言线索和沉默线索；
+- 中央区域 Advocate–Skeptic–Δ_t–阶梯部分边框最粗（1.75 pt），是全图视觉重点；
+- 灰色虚线（workspace only）和 Muted Rose 虚线（online update）的短划线样式要明显不同（例如前者“短划线”，后者“长划线”），在灰度打印下也能区分。
+
+最终 PPT 应满足：
+- 我可以修改每一个模块名称；
+- 我可以拖动每一个模块；
+- 我可以修改每一条箭头；
+- 我可以修改颜色；
+- 我可以修改字体；
+- 我可以增删模块；
+- 图整体仍然保持严格对齐；
+- 选中全部元素后另存为 PDF（文件 → 导出 → PDF，仅当前幻灯片）时，得到无多余白边的矢量图，字体嵌入，可以直接 \includegraphics 进论文；同时导出一份 600 dpi 的 PNG 备用。
+最终同时给出：
+1. PPT 文件（.pptx）；
+2. 页面尺寸；
+3. 字体规范；
+4. 配色表；
+5. Group 结构（树状列出）；
+6. 哪些元素使用了 SVG；
+7. 哪些元素是 PowerPoint 原生 Shape；
+8. 相对草图做了哪些纠正（文字、符号、数值、对齐）；
+9. 导出的 PDF 与 PNG 文件名。

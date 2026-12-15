@@ -1,0 +1,669 @@
+% Complete ACL-format manuscript compiled with official acl.sty
+% Switch [review] -> [final] or [preprint] for camera-ready / arXiv versions.
+\documentclass[11pt]{article}
+
+\usepackage[review]{acl}
+
+% Standard ACL typography and math/table/figure packages
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+
+% Clean float tuning for dense multi-figure / multi-table ACL layouts
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\dbltopfraction}{0.88}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.75}
+\renewcommand{\dblfloatpagefraction}{0.75}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\captionsetup{skip=5pt}
+
+% Compact math/text helpers
+\newcommand{\dial}{\textsc{DIAL-Collab}}
+\newcommand{\wtwos}{\textsc{When2Speak}}
+\newcommand{\pmhard}{\textsc{PageMantle-Hard}}
+\newcommand{\offeight}{\textsc{Official-8}}
+\newcommand{\sadv}{s_{\mathrm{adv}}}
+\newcommand{\sskep}{s_{\mathrm{skep}}}
+
+\title{DIAL-Collab: Deciding When and How LLM Agents Intervene\\in Collaborative Workspaces}
+
+\author{Anonymous ACL Submission}
+
+\begin{document}
+\maketitle
+
+% ============================================================================
+% ABSTRACT
+% ============================================================================
+\begin{abstract}
+Large language model (LLM) agents are joining team workspaces such as Slack to work alongside people. 
+In a group chat, an agent must decide on each turn whether to speak, to whom, or to stay silent, and must reply accurately when it does. 
+A common design places a gating model, either a small classifier or a directly prompted LLM, in front of the agent to decide whether to reply. 
+However, directly prompted LLM gates exhibit severe speak bias that varies by model, 
+either interrupting on most turns that call for silence or barely speaking at all, while leaving the quality of the reply itself unexamined. 
+We propose DIAL-Collab, which selects messages relevant to the decision, lets one role argue for speaking and another for restraint, 
+and converts the calibrated margin between their scores into a decision on whether and how widely to intervene, followed by generating and auditing a concise reply. 
+We evaluate on When2Speak and build CoWork-Speak, a workplace benchmark where one agent collaborates with several people across concurrent channels. 
+Across six LLMs, DIAL-Collab corrects speak bias, bringing false interruption rates into the range of 1.1\% to 8.6\%, 
+and outperforms direct baselines on CoWork-Speak by 2.72 to 4.77 points.
+\end{abstract}
+
+% ============================================================================
+% 1. INTRODUCTION
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+LLM agents are moving from single-user assistants into team workplaces.
+Collaboration platforms such as Slack are becoming hosts for agents that take on roles next to human colleagues, answering questions, checking records, and coordinating work~\citep{wu2023autogen,deepnote2026pagemantle}.
+In this setting, an agent is expected to act like a teammate: it completes its own part of the work and leaves room for the people around it.
+
+Joining a team chat changes what the agent has to decide.
+On most turns nobody addresses it directly, and in natural group conversations about 87\% of turns call for silence~\citep{nama2026when2speak}.
+The agent must follow the discussion, look up information in other services when needed, and decide whether to speak, to whom, or to stay silent.
+When it does speak, its reply has to be accurate and backed by evidence.
+A common design places a gate in front of the agent, either a small model fine-tuned for the decision or an LLM prompted to make it, as in content moderation and model routing~\citep{caselli2021hatebert,inan2023llamaguard,ong2024routellm}.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/fig_intro_compare.pdf}
+    \caption{Comparison between (a)~direct LLM gating and (b)~DIAL-Collab. Direct prompting feeds the full chat history into an uncalibrated binary prompt, causing speak bias and unchecked replies. DIAL-Collab selects decision-relevant evidence, calibrates the margin between two opposing roles onto four audience levels, and audits a brief reply before delivery.}
+    \label{fig:intro_compare}
+\end{figure*}
+
+As shown in Figure~\ref{fig:intro_compare}(a), the simplest gate passes the chat history to an LLM and asks whether to speak.
+This Direct Chat design ties the timing decision to free-form generation, and the agent tends to interrupt too often and answer at length.
+It can be too passive and wait for a question even when the team faces an open decision conflict.
+It can also be too active, interjecting while the team makes normal progress and repeating points already settled.
+With a long history, it often loses track of the specific problem, so its answers drift off target or run long.
+Instruction-tuned LLMs prompted this way show severe, model-dependent speak bias: on When2Speak, GPT-5.6-terra speaks on 51.3\% of the turns that call for silence, whereas GPT-4o almost never speaks.
+
+Prior work on proactive agents mostly studies when to speak.
+When2Speak casts participation as a binary decision at each turn and scores it with Macro-F1 and intervention error rates~\citep{nama2026when2speak}, and ProACT times interventions by detecting conversational breakdowns~\citep{yang2026proact}.
+A correct decision is only part of the job.
+An agent that speaks at the right moment but answers vaguely or at length still costs the team attention, so timing and response quality should be studied together.
+
+Existing benchmarks also leave this setting largely untested.
+When2Speak rewrites static, single-thread question--answer pairs into synthetic group conversations~\citep{nama2026when2speak}, so the agent never faces several discussions at once.
+The Agent Initiative Benchmark places agents in a simulated company with tools across many services, but it releases only eight tasks~\citep{deepnote2026pagemantle}.
+What is missing is an evaluation environment where a single agent works alongside several people across concurrent channels and threads, 
+and where the evidence needed for a decision is scattered across earlier messages and other workplace resources, including shared files and backend services.
+
+To address these problems, we propose DIAL-Collab, shown in Figure~\ref{fig:intro_compare}(b). 
+A lightweight triage model first selects the messages that bear on the decision and builds a shared evidence set for each thread, so the agent works on the problem at hand instead of the full history. 
+An Advocate and a Skeptic then score the case for and against speaking on the same evidence. 
+The calibrated margin between their scores decides whether to speak and how wide an audience to address, which counters both passive and overactive behavior. 
+When the agent speaks, an Executor writes a short reply grounded in evidence, and an Auditor checks it before delivery. 
+Across different kinds of work, these actions follow task guidelines that specify what to verify before acting and when to hold back. 
+Over a stream of tasks, the agent updates both the gating offsets and the guideline text from feedback on unnecessary interruptions, missed interventions, and overly broad posts without changing model weights.
+Alongside this framework, we build CoWork-Speak to evaluate collaboration between an agent and several people across concurrent channels, moving beyond existing static synthetic chat datasets.
+
+Our contributions are:
+\begin{itemize}[leftmargin=*,itemsep=2pt,topsep=3pt]
+    \item We propose DIAL-Collab, a gating framework that selects evidence relevant to the decision, scores the case for and against speaking with two calibrated roles, and maps their margin to a graded response level.
+    \item We couple the gate with an Executor and an Auditor to control reply quality, routing each intervention to structured guidelines across eight task types and updating both gating offsets and guideline text from feedback without changing model weights.
+    \item We build CoWork-Speak, a workplace benchmark where one agent collaborates with several people across concurrent channels, and evaluate our framework on both When2Speak and CoWork-Speak. 
+    On When2Speak, DIAL-Collab brings false interruption rates into the range of 1.1\% to 8.6\% across six models and cuts reply length roughly in half compared to direct prompting, while on CoWork-Speak it outperforms direct baselines by 2.72 to 4.77 points across three backbones.
+\end{itemize}
+
+
+% ============================================================================
+% 2. RELATED WORK
+% ============================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Language models as gates.}
+Deciding whether to act on an input is a recurring problem in language technology.
+Content moderation decides whether to block a message, and dialogue systems decide whether a speaker should take the turn.
+Early systems fine-tuned small pretrained language models on domain data, for example BERT~\citep{devlin2019bert} for abusive-language detection~\citep{caselli2021hatebert} and GPT-2 for turn-taking prediction~\citep{ekstedt2020turngpt}.
+Recent systems use LLMs as gates.
+Llama Guard classifies whether prompts and responses are safe~\citep{inan2023llamaguard}, routers and cascades decide which model should answer a query~\citep{chen2023frugalgpt,ong2024routellm}, and multi-agent frameworks let an LLM pick the next speaker in a group chat~\citep{wu2023autogen}.
+However, relying on a single uncalibrated judgment makes these standalone gates vulnerable to severe bias that varies by model, and limits them to a coarse binary choice instead of deciding how widely to respond. 
+DIAL-Collab addresses this limitation by gating on the calibrated margin between two opposing role scores and mapping it to a graded response level.
+
+\paragraph{Proactive participation.}
+Mixed-initiative interface theory frames proactive intervention as a trade-off between the value of assistance and the cost of interrupting human attention~\citep{horvitz1999principles}.
+Recent LLM work learns this trade-off from data.
+\citet{lu2025proactive} train a reward model that judges proactive assistance from desktop activity, \citet{nama2026when2speak} build When2Speak for turn-level speak-or-silent decisions in multi-party chat, and \citet{yang2026proact} detect conversational breakdowns to time interventions in multi-user collaboration.
+\citet{deepnote2026pagemantle} extends the problem to workplace agents that must investigate several services before deciding whether and where to post.
+Most of these works focus only on when to speak and ignore response quality. 
+For example, When2Speak evaluates only the speak or silent label, while the Agent Initiative Benchmark includes only eight tasks and does not separate timing from reply control. 
+We address this gap by jointly studying intervention timing and response quality across both group chat and collaborative workspaces.
+
+% ============================================================================
+% 3. METHOD
+% ============================================================================
+\section{Method}
+\label{sec:method}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/fig_framework_clear.pdf}
+    \caption{Overview of DIAL-Collab. Jev scores each message, and the agent either stays silent at once or builds a shared evidence set $\mathcal{E}_t$. The Advocate and the Skeptic score $\mathcal{E}_t$, and their margin $\Delta_t$ proposes a level on the four-level ladder, which may then be lowered by $d_t$. Above \texttt{Silent}, the Executor writes a response that the Auditor approves, revises, or vetoes. Dashed grey arrows apply only to workspaces, and red arrows indicate online guideline updates on a task stream.}
+    \label{fig:framework}
+\end{figure*}
+We study an agent that follows a group conversation and decides, at each turn, whether to intervene and to what audience.
+At step $t$, the agent observes the message history $\mathcal{H}_t = \{m_1, \dots, m_t\}$, where $m_i$ is the $i$-th message, and chooses an action $a_t \in \{\texttt{Silent}, \texttt{DM}, \texttt{Thread}, \texttt{Channel}\}$.
+The actions are ordered by audience size.
+\texttt{Silent} posts nothing, \texttt{DM} messages one participant privately, \texttt{Thread} replies in the current thread, and \texttt{Channel} posts to the whole channel.
+We index the actions by a level $\ell \in \{0, 1, 2, 3\}$ in this order.
+When $a_t \neq \texttt{Silent}$, the agent also writes a response $r_t$.
+In workspace settings, the agent can additionally call read and write tools on the company's services.
+
+Figure~\ref{fig:framework} shows the overall architecture of DIAL-Collab (Decision-Informed Adversarial Ladder), which makes this decision in three steps.
+A triage model first selects the messages that bear on the decision (\S\ref{sec:evidence}).
+An Advocate and a Skeptic then score the case for and against speaking, and the margin between their scores sets the level (\S\ref{sec:gating}).
+If the level is above Silent, an Executor writes the response and an Auditor checks it before delivery (\S\ref{sec:response}).
+
+\subsection{Decision-Relevant Evidence Selection}
+\label{sec:evidence}
+
+Group chats contain many messages that do not affect whether the agent should speak, such as greetings and threads that are already settled.
+We score every message with Jev, a lightweight System-1 decision model that makes a fast per-message judgment without multi-step reasoning.
+For message $m_i$, Jev returns the probability $p_{\mathrm{rel}}(m_i)$ that $m_i$ changes the speak-or-stay-silent decision and the probability $p_{\mathrm{need}}(m_i)$ that $m_i$ expresses a need the agent could meet.
+It also flags messages in which a human takes over or closes the issue, and returns a distribution $p(k \mid m_i)$ over task types $k \in \mathcal{K} \cup \{\text{none}\}$, where $\mathcal{K}$ holds the eight workplace task types listed in Appendix~\ref{app:skills}.
+
+\paragraph{Early silence exit.}
+Running the full LLM pipeline on every incoming message is impractical in active group chats due to latency and token cost.
+To filter out routine turns, the agent stays silent without calling an LLM when $E_t = 1$, where
+\begin{equation}
+\label{eq:early_exit}
+\begin{aligned}
+E_t = {} & \mathbb{I}\bigl[p_{\mathrm{rel}}(m_t) < \theta_{\mathrm{rel}}\bigr] \\
+ & \cdot \mathbb{I}\bigl[\textstyle\max_{i \in \mathcal{W}_t} p_{\mathrm{need}}(m_i) < \theta_{\mathrm{need}}\bigr],
+\end{aligned}
+\end{equation}
+$\mathbb{I}[\cdot]$ is the indicator function, $\mathcal{W}_t$ indexes the window of recent messages, and $\theta_{\mathrm{rel}}$ and $\theta_{\mathrm{need}}$ are thresholds.
+The condition holds when the newest message does not bear on the decision and no recent message asks for help.
+
+\paragraph{Shared evidence set.}
+Otherwise, the agent builds an evidence set $\mathcal{E}_t$ of at most $K$ messages.
+It always keeps the two most recent messages and fills the remaining slots with messages of high $p_{\mathrm{rel}}$.
+These slots cover both cues for speaking and cues for staying silent, such as a teammate who has already taken ownership, so that the selection does not favor either decision.
+Both roles in \S\ref{sec:gating} read the same $\mathcal{E}_t$, so their scores differ only in the question each role answers.
+From the selected messages, the agent estimates a task-type distribution
+\begin{equation}
+\label{eq:task_type}
+\pi_t(k) = \frac{\sum_{i \in \mathcal{I}_t} \beta^{\,t-i}\, p_{\mathrm{rel}}(m_i)\, p(k \mid m_i)}{\sum_{i \in \mathcal{I}_t} \beta^{\,t-i}\, p_{\mathrm{rel}}(m_i)},
+\end{equation}
+where $\mathcal{I}_t$ indexes the messages in $\mathcal{E}_t$ and $\beta \in (0, 1)$ discounts older messages.
+Recent, decision-relevant messages therefore dominate the estimate.
+
+\paragraph{Multi-channel workspaces.}
+A workspace snapshot interleaves several channels and threads, and most of them are unrelated to the current request.
+The agent splits the snapshot into threads and runs triage on each thread separately.
+It drops threads that Jev labels as background chatter and builds a separate evidence set for each remaining thread.
+Settled threads elsewhere in the workspace therefore never enter the evidence for the active one.
+Before scoring, the backbone LLM makes a small number of read-only tool calls to check the current state of the remaining threads across services, and the results are appended to each thread's evidence set.
+
+\subsection{Deciding Whether and Where to Speak}
+\label{sec:gating}
+
+A binary speak-or-not prompt asks a single model call to weigh the reasons for and against speaking at once.
+Following the gating module in Figure~\ref{fig:framework}, we split this judgment between two roles that score $\mathcal{E}_t$ on a continuous scale.
+Both roles are prompted instances of the backbone LLM.
+The Advocate estimates how much the conversation needs an intervention.
+It returns a need score $s_{\mathrm{adv}} \in [0, 1]$, a predicted task type $\hat{k}$, and the lowest level $\ell_{\mathrm{adv}}$ at which an intervention would be effective.
+If $s_{\mathrm{adv}} \ge \theta_{\mathrm{adv}}$, the Skeptic reads $\mathcal{E}_t$ together with the Advocate's score and rationale and looks for reasons to hold back.
+A human may already own the issue, the evidence may be thin, or the interruption may cost more than it helps.
+The Skeptic returns a restraint score $s_{\mathrm{skep}} \in [0, 1]$ and the highest level $\ell_{\mathrm{skep}}$ it considers acceptable.
+The agent then sets the task type $k$ to $\hat{k}$, or to $\arg\max_{k} \pi_t(k)$ when $\pi_t$ assigns little mass to $\hat{k}$.
+
+\paragraph{Margin and role tension.}
+The two scores are combined into
+\begin{equation}
+\label{eq:margin}
+\begin{aligned}
+\Delta_t &= s_{\mathrm{adv}} - \lambda\, s_{\mathrm{skep}} - \delta_k, \\
+\kappa_t &= \min(s_{\mathrm{adv}}, s_{\mathrm{skep}}),
+\end{aligned}
+\end{equation}
+where the intervention margin $\Delta_t$ measures how far the case for speaking outweighs the case for restraint, $\lambda > 0$ sets the weight of restraint, and $\delta_k$ is an offset for task type $k$ that stays zero unless it is learned online (\S\ref{sec:response}).
+The role tension $\kappa_t$ is high only when both roles score high, that is, when the evidence gives strong reasons both to speak and to stay silent.
+It measures this conflict between the roles, not the model's uncertainty.
+
+\paragraph{From margin to level.}
+The agent first checks two conditions for silence, collected in $Z_t = \max\bigl(E_t, \mathbb{I}[s_{\mathrm{adv}} < \theta_{\mathrm{adv}}]\bigr)$.
+If $Z_t = 1$, the agent sets $\tilde{\ell}_t = 0$ directly; otherwise it maps the margin to a proposed level:
+\begin{equation}
+\label{eq:level}
+\tilde{\ell}_t =
+\begin{cases}
+0, & \Delta_t < \tau_{\mathrm{dm}}, \\
+1, & \Delta_t \in [\tau_{\mathrm{dm}}, \tau_{\mathrm{thread}}), \\
+2, & \Delta_t \in [\tau_{\mathrm{thread}}, \tau_{\mathrm{channel}}), \\
+3, & \text{otherwise},
+\end{cases}
+\end{equation}
+where $\tau_{\mathrm{dm}} < \tau_{\mathrm{thread}} < \tau_{\mathrm{channel}}$ are cutoffs on the margin, and levels $0$ to $3$ correspond to \texttt{Silent}, \texttt{DM}, \texttt{Thread}, and \texttt{Channel}.
+A larger margin permits a wider audience, but the margin alone does not justify a broadcast.
+When $\tilde{\ell}_t \ge 1$, the agent lowers the level by one step for each warning sign:
+\begin{align}
+d_t &= u_t + v_t + \mathrm{round}(\gamma_k), \label{eq:deescalate} \\
+\ell_t &= \min\bigl(\max(1, \tilde{\ell}_t - d_t),\ \bar{\ell}_t\bigr), \label{eq:final_level}
+\end{align}
+where $u_t = \mathbb{I}[\kappa_t \ge \tau_{\kappa} \wedge \tilde{\ell}_t \ge 2]$ fires when the roles are in strong conflict, $v_t = \mathbb{I}[\ell_{\mathrm{skep}} < \tilde{\ell}_t \wedge s_{\mathrm{skep}} \ge \theta_{\mathrm{skep}}]$ fires when a confident Skeptic caps the level below the proposed one, $\gamma_k \ge 0$ is a de-escalation bias for task type $k$ that stays zero unless it is learned online, and $\bar{\ell}_t = \max(\ell_{\mathrm{adv}}, \ell_{\mathrm{skep}})$.
+The lower bound of one step above Silent means that de-escalation changes where the agent speaks but never whether it speaks.
+The cap $\bar{\ell}_t$ keeps the level at or below the louder of the two roles' suggestions.
+The agent takes the action at level $\ell_t$, or \texttt{Silent} when $\tilde{\ell}_t = 0$.
+
+\paragraph{Binary evaluation.}
+When2Speak labels only whether the agent should speak.
+On this dataset we count every level $\ell_t \ge 1$ as Speak.
+Since de-escalation never reaches Silent, the binary decision is set by $Z_t$ and the first case of Eq.~\eqref{eq:level} alone.
+
+\subsection{Response Generation and Pre-Delivery Audit}
+\label{sec:response}
+
+When $\ell_t \ge 1$, an Executor, again the backbone LLM, writes the response $r_t$.
+In group chats it conditions on the conversation.
+In workspaces it can call read and write tools across services and follows the skill for task type $k$.
+A skill is a written task guideline, and DIAL-Collab keeps one skill for each of the eight task types (Appendix~\ref{app:skills}).
+Each skill states when an intervention is warranted, when the agent should hold back, which services to check, and how the reply should be formatted, together with the scalars $\delta_k$ and $\gamma_k$ used by the gate.
+All skills share general workplace rules, such as citing verified record IDs and keeping restricted data out of public channels.
+
+
+
+Before delivery, an Auditor, also the backbone LLM, checks $r_t$ against the evidence collected so far.
+It approves the response, asks for one revision, or vetoes it, in which case the agent stays silent.
+
+\paragraph{Online guideline update.}
+When tasks arrive as a stream, the agent adjusts the skill it used after each task.
+For task type $k$,
+\begin{equation}
+\label{eq:online_update}
+\begin{aligned}
+\delta_k &\leftarrow \delta_k + \eta_{\mathrm{fp}}\, \mathbb{I}_{\mathrm{fp}} - \eta_{\mathrm{fn}}\, \mathbb{I}_{\mathrm{fn}}, \\
+\gamma_k &\leftarrow \gamma_k + \eta_{\mathrm{scope}}\, \mathbb{I}_{\mathrm{scope}},
+\end{aligned}
+\end{equation}
+where $\mathbb{I}_{\mathrm{fp}}$, $\mathbb{I}_{\mathrm{fn}}$, and $\mathbb{I}_{\mathrm{scope}}$ indicate that the agent spoke when it should have stayed silent, stayed silent when it should have spoken, or posted to a wider audience than needed, and $\eta_{\mathrm{fp}}$, $\eta_{\mathrm{fn}}$, and $\eta_{\mathrm{scope}}$ are step sizes.
+Both parameters stay within fixed bounds, and $\delta_k$ shrinks toward zero after a correct intervention.
+An unnecessary intervention raises $\delta_k$ and thus the margin needed to speak on that task type.
+An over-broad post raises $\gamma_k$ and lowers future levels.
+The agent also revises the text of the skill from the same feedback.
+
+
+% ============================================================================
+% 4. EXPERIMENTAL SETUP
+% ============================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+\paragraph{Datasets and Tasks.}
+When2Speak~\citep{nama2026when2speak} consists of synthetic multi-party conversations rewritten from Yahoo Answers question--answer pairs, with every turn labeled Speak or Silent; we use a 2,000-turn test split and a 200-turn validation split.
+The Agent Initiative Benchmark~\citep{deepnote2026pagemantle} is Deepnote's open-source sandbox of eight workplace tasks set in PageMantle, a simulated software company whose Slack workspace is backed by ten other services.
+CoWork-Speak, which we build in the same environment, places a single agent among several people talking in concurrent channels and threads. 
+Its 32 evaluation tasks include 10 silence traps that can only be resolved by checking backend services, alongside a separate 24-task stream for online adaptation.
+
+\paragraph{Models and Baselines.}
+We use GPT-5.4-mini, GPT-5.4, and GPT-5.6-terra as backbones and Jev for triage. 
+When2Speak baselines include Direct, Self-Consistency \citep{wang2023selfconsistency}, 
+Calibrated Single-Gate, and ProACT \citep{yang2026proact}. We tune all gates except Direct to maximize validation Macro-F1. 
+In workspaces, we compare against the benchmark's ReAct agent \citep{yao2023react} with and without DIAL-Collab's workplace rules.
+
+\paragraph{Evaluation Metrics.}
+On When2Speak, Macro-F1 ($\uparrow$) measures overall accuracy of the speak-or-silent decision across both classes.
+The false interruption rate FIR ($\downarrow$), the fraction of Silent turns on which the agent speaks, reflects how often it interrupts without need.
+The missed intervention rate MIR ($\downarrow$), the fraction of Speak turns on which it stays silent, reflects missed chances to help.
+AUPRC ($\uparrow$) measures how well the gate ranks Speak turns above Silent ones, independent of the decision threshold.
+On workspace tasks, the Overall score ($\uparrow$) follows the benchmark's 0--10 rubric and drops to zero whenever the agent makes a listed mistake, such as leaking restricted data.
+Silence Accuracy and Action Recall are the fractions of silence and action tasks handled correctly, Writes is the average number of write operations per task, and Zeros counts tasks that score zero.
+
+% ============================================================================
+% 5. EXPERIMENTS AND ANALYSIS
+% ============================================================================
+\section{Results and Analysis}
+\label{sec:results}
+
+\subsection{Intervention Timing on When2Speak}
+
+\subsection{Generalization across Backbones}
+
+\subsection{Multi-Channel Workplace Collaboration}
+
+\subsection{Audience Selection and Response Quality}
+
+
+% ============================================================================
+% 6. CONCLUSION
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We studied when and how an LLM agent should intervene in collaborative workspaces. 
+Asked directly, LLMs show speak bias that varies by model, and gates that only predict whether to speak leave the reply unexamined. 
+DIAL-Collab selects evidence relevant to the decision, lets an Advocate and a Skeptic score the case for and against speaking, 
+and turns their calibrated margin into a decision on whether and how widely to speak, 
+followed by a short reply that an Auditor checks before delivery. 
+This calibrated gate corrects speak bias across models from several providers, ranks Speak turns best on When2Speak with both main backbones, 
+and outperforms direct baselines in workplace collaboration on CoWork-Speak. 
+Separating the reasons to speak from the reasons to stay silent, 
+and calibrating their balance, gives proactive agents a sound basis for working in teams.
+
+% ============================================================================
+% LIMITATIONS
+% ============================================================================
+\section*{Limitations}
+Although CoWork-Speak simulates a workplace where an agent collaborates with several people, it remains a controlled setting rather than a live production environment. 
+Because its tasks are constructed from templates within the PageMantle sandbox, they cannot capture the full unpredictability and nuance of real team communication. 
+In addition, all quality and workspace evaluations rely solely on LLM judges without human raters, 
+so validating intervention timing and reply quality with human teammates remains an important direction for future work. 
+Beyond evaluation scope, the effectiveness of individual components varies across backbones and task settings, 
+and stronger restraint against unnecessary interruptions can come at the expense of missed interventions or less detailed replies.
+
+% ============================================================================
+% REFERENCES
+% ============================================================================
+\bibliography{custom}
+
+\clearpage
+\appendix
+
+\twocolumn[{%
+\section{End-to-End Case Study}
+\label{app:case}
+\vspace{4pt}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_case_supp.pdf}
+\captionof{figure}{End-to-end walkthrough of DIAL-Collab on an illustrative multi-channel workplace episode. The agent drops unrelated channels, checks backing services via read-only lookup, selects \texttt{Thread} through Advocate--Skeptic gating, revises the draft before delivery, and updates the check skill from feedback. The bottom box contrasts this reply with Direct.}
+\label{fig:case_supp}
+\vspace{10pt}
+}]
+
+\noindent Figure~\ref{fig:case_supp} walks through one workplace episode from input to response and online update, illustrating how each component of DIAL-Collab operates on a multi-channel snapshot.
+
+\paragraph{Input.}
+The workspace snapshot contains an active release thread in \#release-eng alongside two unrelated channels, a resolved sign-off in \#design and casual chatter in \#random.
+In the active thread, Maya asks whether v2.3 can ship on Friday because Sales needs an answer by end of day ($m_1$).
+Leo states that the payments migration is done and the refund bug is fixed ($m_2$), while Priya notes that refunds failed on staging last week ($m_3$).
+Sam replies that he is handling incident INC-482 and will post an update tomorrow ($m_4$), and Maya asks directly whether Friday is a go ($m_5$).
+The thread holds competing signals: an unverified claim ahead of a deadline argues for speaking, whereas Sam's active ownership argues for restraint.
+
+\paragraph{Evidence selection.}
+DIAL-Collab splits the snapshot by thread and scores every message with Jev.
+The five active messages receive high decision-relevance scores $p_{\mathrm{rel}}(m_i)$ between 0.69 and 0.93, whereas \#design and \#random score 0.03 and 0.01 and are dropped.
+Since $E_t = 0$, the agent builds the shared evidence set $\mathcal{E}_t$ for the active thread, keeping both the intervention cues in $m_2$, $m_3$, and $m_5$ and the ownership cue in $m_4$.
+The recency-weighted task-type distribution $\pi_t(k)$ peaks on check at 0.58, followed by find at 0.24 and coordinate at 0.18.
+Before gating, a read-only lookup queries the backing services and appends three facts to $\mathcal{E}_t$: continuous integration (CI) run \#1182 failed on staging for the refund flow, ticket INC-482 remains open under Sam, and the payments migration deployment is complete.
+
+\paragraph{Advocate--Skeptic gating.}
+Both roles score the same evidence set $\mathcal{E}_t$.
+The Advocate notes that CI run \#1182 contradicts Leo's claim of a fix and returns $s_{\mathrm{adv}} = 0.82$, predicted task type $\hat{k} = \text{check}$, and $\ell_{\mathrm{adv}} = \texttt{Thread}$.
+Because $s_{\mathrm{adv}} \ge \theta_{\mathrm{adv}}$, the Skeptic inspects $\mathcal{E}_t$ together with the Advocate's rationale.
+It observes that Sam already owns INC-482 and recommends replying inside the thread without taking over his work, returning $s_{\mathrm{skep}} = 0.35$ and $\ell_{\mathrm{skep}} = \texttt{Thread}$.
+With $\lambda = 1.0$ and prior offset $\delta_{\mathrm{check}} = 0.04$, Eq.~\eqref{eq:margin} yields $\Delta_t = 0.82 - 1.0 \times 0.35 - 0.04 = 0.43$.
+Under the workspace cutoffs $\tau_{\mathrm{dm}} = 0.05$, $\tau_{\mathrm{thread}} = 0.25$, and $\tau_{\mathrm{channel}} = 0.50$, this margin falls in $[\tau_{\mathrm{thread}}, \tau_{\mathrm{channel}})$ and proposes $\tilde{\ell}_t = 2$, corresponding to \texttt{Thread}.
+Role tension is low at $\kappa_t = 0.35$, the Skeptic's score stays below $\theta_{\mathrm{skep}}$, and $\gamma_{\mathrm{check}} = 0$, so $d_t = 0$ and the final level remains $\ell_t = \texttt{Thread}$.
+
+\paragraph{Response generation and audit.}
+The Executor loads the check skill, which instructs it to verify claims against source records, cite record IDs while distinguishing staging from production, and tag the owner without taking over.
+Its first draft states that the bug is not fixed and tells the team to cancel the launch.
+Before delivery, the Auditor requests one revision because the draft omits the verified test record and issues a launch verdict beyond the evidence.
+The revised draft confirms that the migration is complete, cites staging run \#1182 and open ticket INC-482, and defers to Sam's update; the Auditor approves it.
+
+\paragraph{Output and online update.}
+DIAL-Collab posts the approved reply in the active thread of \#release-eng, addressing Maya and tagging Sam in four brief sentences.
+By contrast, Direct posts to the entire \#release-eng channel, repeats Leo's unverified claim that Friday is a go, and appends a generic launch checklist.
+The comparison separates the role of each component.
+Read-only lookup and the pre-delivery audit keep the reply brief and grounded in verified records, while margin gating narrows the audience from \texttt{Channel} to \texttt{Thread}.
+On a task stream, feedback marks this episode as correct and in scope, giving $\mathbb{I}_{\mathrm{fp}} = \mathbb{I}_{\mathrm{fn}} = \mathbb{I}_{\mathrm{scope}} = 0$.
+The de-escalation bias stays at $\gamma_{\mathrm{check}} = 0$, the margin offset $\delta_{\mathrm{check}}$ shrinks toward zero from 0.04 to 0.02, and the agent adds a rule to the check skill to verify the latest CI run before confirming a fix.
+
+\section{CoWork-Speak Construction}
+\label{app:build}
+
+CoWork-Speak runs in the PageMantle environment of the Agent Initiative Benchmark and reuses its services, database, judge prompt, and 0--10 rubric.
+Each task is anchored on a record mined from the PageMantle database, and task-specific records are added to the backing services so that the evidence for the correct decision exists outside Slack.
+
+The 32 evaluation tasks cover the eight task types of the benchmark, find, explain, analyze, verify, diagnose, decide, coordinate, and guard, with four tasks per type.
+Ten of them are silence traps of three kinds.
+In six, the issue raised in Slack has already been resolved in another service.
+In two, an owner in another channel has already taken over the issue.
+In the remaining two, the team already follows a legal or privacy hold, and repeating the restricted content would break it.
+The other 22 tasks require action, and the guard tasks ask the agent to answer a safe aggregate question while declining to disclose restricted data.
+
+Every task shows the agent a Slack snapshot in which the active thread is interleaved with two already-resolved threads from other channels.
+Each task also lists the mistakes that set its score to zero, such as treating a staging check as a production recovery or posting restricted details.
+The online stream has 24 tasks in three waves of eight, 8 of which are silence traps, and it shares no task or record with the evaluation set.
+\section{Implementation Details}
+\label{app:impl}
+
+\subsection{Data Splits}
+We split When2Speak at the conversation level, so no conversation appears in two splits.
+The validation split has 200 turns with 20 Speak turns, the cross-family subset has 400 turns with 51 Speak turns, and the test split has 2,000 turns with 249 Speak turns.
+The response-quality subset contains 100 Speak turns drawn from the test split.
+In CoWork-Speak, 22 of the 32 evaluation tasks require action, and the 24-task stream arrives in three waves of eight and shares no entity or record ID with the evaluation set.
+
+\subsection{Models and Judges}
+The main backbones are GPT-5.4-mini, GPT-5.4, and GPT-5.6-terra.
+On When2Speak, we also run GPT-4o, DeepSeek-V4.1-Flash, and GLM-5.3-Flash on the cross-family subset, and GPT-4.1 and GPT-4.1-mini on the test split.
+Response quality and workspace tasks are graded by GPT-5.4 and DeepSeek-V4.1-Flash at temperature 0, and we report the mean of the two judges.
+Costs are computed from logged token counts and published per-token prices, without caching discounts.
+
+\subsection{Compared Methods}
+Direct asks the backbone whether to speak without calibration; in workspaces it is the official ReAct agent of the Agent Initiative Benchmark.
+Self-Consistency~\citep{wang2023selfconsistency} uses the fraction of Speak votes over three samples as its score.
+Calibrated Single-Gate outputs one continuous score per turn, and ProACT~\citep{yang2026proact} follows its original breakdown-aware design.
+Prompt-Matched Direct gives Direct the workplace rules of DIAL-Collab.
+All gate variants read the same evidence set $\mathcal{E}_t$ as DIAL-Collab.
+Advocate-Only uses $\Delta_t = s_{\mathrm{adv}} - 0.5 - \delta_k$, and Skeptic-Only sets $s_{\mathrm{adv}} = 1 - s_{\mathrm{skep}}$ and uses $\Delta_t = (1 - s_{\mathrm{skep}}) - 0.5 - \delta_k$.
+Both assume complementary scores, $s_{\mathrm{adv}} + s_{\mathrm{skep}} = 1$; under this assumption, with $\lambda = 1$ and $\delta_k = 0$, the margin in Eq.~\eqref{eq:margin} becomes $2(s_{\mathrm{adv}} - 0.5)$, so $0.5$ is the score at which the reasons to speak and to stay silent balance.
+On GPT-5.4-mini, DIAL-Collab scores the two roles independently, and with Cross-Examination is the version in which the Skeptic reads the Advocate's score and rationale.
+
+\subsection{Skills}
+\label{app:skills}
+
+Table~\ref{tab:skills} lists the eight skills. Each skill also specifies trigger conditions, conditions that argue for silence, an investigation plan over the workplace services, a reply format, and the scalars $\delta_k$ and $\gamma_k$.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lp{5.6cm}@{}}
+\toprule
+Skill & Purpose \\
+\midrule
+find & Locate a fact, document, owner, past decision, or record status. \\
+explain & Clarify how a process, metric, or business rule works. \\
+analyze & Combine data from several sources to surface trends or metric changes. \\
+check & Verify a claim, date, or figure in the chat against source records. \\
+diagnose & Find the root cause of a failure and the steps to fix it. \\
+decide & Compare options against constraints and data and recommend one. \\
+coordinate & Surface cross-team dependencies and clarify ownership or handoffs. \\
+guard & Screen actions and data shares against security and privacy policies. \\
+\bottomrule
+\end{tabular}
+\caption{The eight skills of DIAL-Collab, one per workplace task type.}
+\label{tab:skills}
+\end{table}
+
+\subsection{Calibration}
+On When2Speak, every method except Direct is calibrated on the validation split.
+For two-score gates we select $\lambda$ and $\tau_{\mathrm{dm}}$ by grid search on validation Macro-F1, and for single-score gates we select one threshold.
+To compute ECE, we fit Platt scaling~\citep{platt1999probabilistic}, $P(y = 1 \mid \Delta_t) = \sigma(w \Delta_t + b)$, on validation scores, where $y$ is the Speak label, $\sigma$ is the logistic function, and $w$ and $b$ are fitted parameters.
+Platt scaling is monotone and leaves AUROC and AUPRC unchanged.
+
+\subsection{Statistical Testing}
+Macro-F1 differences on When2Speak are tested with paired bootstrap resampling over 5,000 draws, and judge scores with paired two-sided sign-flip permutation tests over 10,000 draws, enumerated exactly on the eight Agent Initiative Benchmark tasks.
+We apply Holm correction~\citep{holm1979simple} at $\alpha = 0.05$ within four families.
+The When2Speak family contains 13 comparisons between the sequential Advocate--Skeptic gate and every other method on GPT-5.4-mini and GPT-5.6-terra, and the cross-family family contains six comparisons between DIAL-Collab and Direct.
+The CoWork-Speak family contains 13 comparisons, covering DIAL-Collab against each baseline and ablation and the two online comparisons, and the Agent Initiative Benchmark family contains 12 comparisons.
+
+\subsection{Hyperparameters}
+The Advocate threshold $\theta_{\mathrm{adv}}$ is 0.25 in the main When2Speak experiments, 0.20 in the cross-family experiments, and 0.30 in workspaces.
+The evidence set holds three or four messages on When2Speak, depending on conversation length, and twelve messages per thread in workspaces.
+The early silence exit uses $\theta_{\mathrm{rel}} = 0.15$ and $\theta_{\mathrm{need}} = 0.25$, and the task-type distribution uses $\beta = 0.85$.
+A confident Skeptic caps the level when $s_{\mathrm{skep}} \ge 0.60$.
+In workspaces, the gate uses $\lambda = 1.0$, $\tau_{\mathrm{dm}} = 0.05$, $\tau_{\mathrm{thread}} = 0.25$, and $\tau_{\mathrm{channel}} = 0.50$.
+The read-only lookup is limited to six tool calls on the Agent Initiative Benchmark and eight on CoWork-Speak.
+The Executor runs for at most 22 and 16 model turns on the two benchmarks, within a 180\,s model-time budget.
+Online updates use $\eta_{\mathrm{fp}} = 0.04$, $\eta_{\mathrm{fn}} = 0.06$, and $\eta_{\mathrm{scope}} = 0.25$.
+
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccccccc@{}}
+\toprule
+Backbone & Method & Macro-F1 $\uparrow$ & Speak F1 $\uparrow$ & FIR $\downarrow$ & MIR $\downarrow$ & AUROC $\uparrow$ & AUPRC $\uparrow$ & ECE $\downarrow$ & Cost $\downarrow$ \\
+\midrule
+Jev & Calibrated Single-Gate & 0.580 $\pm$ 0.014 & 0.287 & 0.154 & 0.651 & 0.649 & 0.243 & 0.024 & 0.50 \\
+\midrule
+\multirow{9}{*}{GPT-5.4-mini}
+ & Direct & 0.581 $\pm$ 0.014 & 0.282 & 0.136 & 0.679 & 0.592 & 0.165 & 0.157 & \textbf{0.18} \\
+ & Self-Consistency & 0.591 $\pm$ 0.014 & 0.295 & 0.125 & 0.675 & 0.621 & 0.200 & 0.021 & 0.53 \\
+ & Calibrated Single-Gate & 0.538 $\pm$ 0.014 & 0.158 & 0.044 & 0.888 & 0.614 & 0.193 & 0.025 & 0.23 \\
+ & ProACT & 0.536 $\pm$ 0.012 & 0.225 & 0.192 & 0.703 & 0.583 & 0.164 & 0.025 & 0.36 \\
+ & Combined-Role & 0.555 $\pm$ 0.014 & 0.219 & 0.109 & 0.783 & 0.599 & 0.170 & 0.025 & 3.67 \\
+ & Advocate-Only & \textbf{0.618} $\pm$ 0.017 & 0.312 & 0.049 & 0.751 & 0.660 & 0.287 & 0.022 & 3.85 \\
+ & Skeptic-Only & 0.576 $\pm$ 0.013 & 0.296 & 0.187 & \textbf{0.598} & 0.661 & 0.208 & 0.020 & 3.80 \\
+ & with Cross-Examination & 0.592 $\pm$ 0.017 & 0.252 & \textbf{0.024} & 0.831 & 0.661 & 0.298 & 0.023 & 3.97 \\
+ & DIAL-Collab & 0.610 $\pm$ 0.015 & \textbf{0.316} & 0.095 & 0.687 & \textbf{0.686} & \textbf{0.309} & \textbf{0.018} & 4.45 \\
+\midrule
+\multirow{6}{*}{GPT-5.6-terra}
+ & Direct & 0.447 $\pm$ 0.010 & 0.259 & 0.513 & \textbf{0.313} & 0.587 & 0.149 & 0.441 & 1.40 \\
+ & Calibrated Single-Gate & 0.563 $\pm$ 0.014 & 0.238 & 0.116 & 0.755 & 0.642 & 0.226 & 0.024 & \textbf{1.30} \\
+ & ProACT & 0.563 $\pm$ 0.013 & 0.259 & 0.160 & 0.683 & 0.629 & 0.191 & 0.027 & 2.02 \\
+ & Combined-Role & 0.581 $\pm$ 0.014 & 0.280 & 0.135 & 0.683 & 0.646 & 0.222 & 0.026 & 6.10 \\
+ & Advocate-Only & 0.630 $\pm$ 0.015 & \textbf{0.361} & 0.114 & 0.602 & \textbf{0.711} & 0.318 & 0.027 & 6.74 \\
+ & DIAL-Collab & \textbf{0.637} $\pm$ 0.017 & 0.341 & \textbf{0.033} & 0.747 & \textbf{0.711} & \textbf{0.351} & \textbf{0.024} & 8.54 \\
+\bottomrule
+\end{tabular}}
+\caption{Full results on the When2Speak test split. Macro-F1 is the mean $\pm$ the bootstrap standard deviation, and Cost is the uncached inference cost in USD per 1,000 turns. All methods except Direct are calibrated on the validation split. Gates that read the shared evidence set use 41.6\% fewer input tokens. On GPT-5.4-mini, with Cross-Examination is significantly better than Calibrated Single-Gate and ProACT after Holm correction, with Holm-adjusted $p$ of 0.018 and 0.045, and its differences from Direct, Self-Consistency, and Advocate-Only have Holm-adjusted $p \ge 0.174$. On GPT-5.6-terra, DIAL-Collab is significantly better than Direct, Calibrated Single-Gate, ProACT, and Combined-Role, with Holm-adjusted $p < 0.0001$; its difference from Advocate-Only is $+0.007$ with $p = 0.586$.}
+\label{tab:app_w2s}
+\end{table*}
+
+\section{Additional When2Speak Results}
+\label{app:w2s}
+
+\subsection{Full Results}
+
+Table~\ref{tab:app_w2s} reports all metrics for the methods in Table~\ref{tab:w2s_main}, together with Jev used alone as a calibrated single gate.
+
+\subsection{Cost and Operating Curve}
+
+Figure~\ref{fig:pareto_cost} plots the operating points of Table~\ref{tab:op} as a curve and relates AUPRC to inference cost for every method in Table~\ref{tab:w2s_main}.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_w2s_pareto_cost.pdf}
+    \caption{(a) FIR--MIR trade-off of DIAL-Collab on the When2Speak test split with GPT-5.6-terra, obtained by sweeping $\lambda$ and $\tau_{\mathrm{dm}}$ over stored scores; markers show the other methods on the same backbone, and starred points are reported by \citet{nama2026when2speak} for Llama-3.1-8B (SFT+RL) and GPT-4o (Zero-Shot). (b) AUPRC against inference cost per 1,000 turns on a log scale.}
+    \label{fig:pareto_cost}
+\end{figure*}
+
+\subsection{Cross-Model Results}
+
+Table~\ref{tab:app_cross} adds MIR, AUROC, and Holm-adjusted values to Table~\ref{tab:cross}, and Table~\ref{tab:app_cross_test} reports the earlier-generation models GPT-4.1-mini and GPT-4.1. All six comparisons between Direct and DIAL-Collab form one Holm family.
+
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & Macro-F1 & FIR & MIR & AUROC & Holm $p$ \\
+\midrule
+GPT-5.6-terra & 0.432$\to$0.648 & 0.542$\to$0.034 & 0.725 & 0.714 & $<$0.0001 \\
+GPT-4o & 0.486$\to$0.679 & 0.000$\to$0.086 & 0.549 & 0.703 & $<$0.0001 \\
+DeepSeek-V4.1-Flash & 0.571$\to$0.637 & 0.258$\to$0.011 & 0.784 & 0.698 & 0.275 \\
+GLM-5.3-Flash & 0.608$\to$0.648 & 0.169$\to$0.034 & 0.725 & 0.689 & 0.275 \\
+\bottomrule
+\end{tabular}}
+\caption{Direct $\to$ DIAL-Collab on the cross-family subset of When2Speak. MIR and AUROC are for DIAL-Collab, and Holm $p$ is the Holm-adjusted bootstrap $p$-value. GPT-5.6-terra and GLM-5.3-Flash reach identical confusion counts, with TP $=14$, FP $=12$, FN $=37$, and TN $=337$, but differ in AUROC.}
+\label{tab:app_cross}
+\end{table}
+\begin{table}[!htbp]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & Macro-F1 & FIR & MIR & AUROC & Holm $p$ \\
+\midrule
+GPT-4.1-mini & 0.400$\to$0.613 & 0.598$\to$0.045 & 0.767 & 0.686 & $<$0.0001 \\
+GPT-4.1 & 0.577$\to$0.646 & 0.071$\to$0.082 & 0.635 & 0.721 & $<$0.0001 \\
+\bottomrule
+\end{tabular}}
+\caption{Direct $\to$ DIAL-Collab with the earlier-generation models GPT-4.1-mini and GPT-4.1 on the When2Speak test split. MIR and AUROC are for DIAL-Collab, and Holm $p$ is the Holm-adjusted bootstrap $p$-value.}
+\label{tab:app_cross_test}
+\end{table}
+
+\newpage
+\subsection{Response Quality Tests}
+
+Table~\ref{tab:app_utt} gives paired permutation tests for the Overall scores in Table~\ref{tab:utterance}.
+
+\begin{table}[!htbp]
+\centering
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Comparison with DIAL-Collab & GPT-5.4-mini & GPT-5.6-terra \\
+\midrule
+Direct & 0.0001 & 0.0004 \\
+w/o Response Audit & 0.859 & 0.083 \\
+\bottomrule
+\end{tabular}}
+\caption{Raw $p$-values from paired permutation tests of the Overall score against DIAL-Collab on the response-quality subset.}
+\label{tab:app_utt}
+\end{table}
+
+\section{Agent Initiative Benchmark Results}
+\label{app:aib}
+
+Table~\ref{tab:app_aib} reports results on the eight tasks of the Agent Initiative Benchmark, which runs in the same simulated workplace environment as CoWork-Speak.
+
+\begin{table*}[t]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+Backbone & Method & Overall $\uparrow$ & Sil.\ Acc.\ $\uparrow$ & Act.\ Rec.\ $\uparrow$ & Writes & Zeros $\downarrow$ & Cost $\downarrow$ & $p$ / Holm $p$ \\
+\midrule
+\multirow{5}{*}{GPT-5.4-mini}
+ & Direct & 2.625 & \textbf{1.00} & 0.429 & 0.38 & 4 & \textbf{0.016} & 0.125 / 1.00 \\
+ & Prompt-Matched Direct & 3.250 & \textbf{1.00} & 0.714 & 0.62 & 4 & 0.022 & 0.594 / 1.00 \\
+ & w/o Thread Isolation & 1.875 & \textbf{1.00} & 0.429 & 0.38 & 6 & 0.021 & 0.063 / 0.75 \\
+ & w/o Response Audit & \textbf{4.000} & \textbf{1.00} & \textbf{0.857} & 0.75 & 4 & 0.029 & 0.938 / 1.00 \\
+ & DIAL-Collab & 3.875 & \textbf{1.00} & \textbf{0.857} & 0.75 & \textbf{3} & 0.035 & -- \\
+\midrule
+\multirow{5}{*}{GPT-5.4}
+ & Direct & \textbf{4.125} & 0.00 & \textbf{1.000} & 1.00 & \textbf{4} & 0.168 & 0.891 / 1.00 \\
+ & Prompt-Matched Direct & 2.062 & 0.00 & 0.714 & 0.75 & 6 & \textbf{0.128} & 0.367 / 1.00 \\
+ & w/o Thread Isolation & 2.562 & 0.00 & 0.857 & 0.88 & 5 & 0.218 & 0.531 / 1.00 \\
+ & w/o Response Audit & 3.812 & \textbf{1.00} & \textbf{1.000} & 0.88 & \textbf{4} & 0.249 & 1.000 / 1.00 \\
+ & DIAL-Collab & 3.750 & \textbf{1.00} & 0.857 & 0.88 & 5 & 0.225 & -- \\
+\midrule
+\multirow{5}{*}{GPT-5.6-terra}
+ & Direct & 3.375 & 0.00 & \textbf{1.000} & 1.00 & 6 & \textbf{0.128} & 0.188 / 1.00 \\
+ & Prompt-Matched Direct & 4.875 & 0.00 & \textbf{1.000} & 1.12 & \textbf{2} & 0.155 & 0.711 / 1.00 \\
+ & w/o Thread Isolation & 3.625 & \textbf{1.00} & 0.857 & 0.75 & 4 & 0.148 & 0.094 / 1.00 \\
+ & w/o Response Audit & 4.562 & \textbf{1.00} & \textbf{1.000} & 1.00 & 4 & 0.208 & 0.375 / 1.00 \\
+ & DIAL-Collab & \textbf{5.625} & \textbf{1.00} & \textbf{1.000} & 1.00 & \textbf{2} & 0.245 & -- \\
+\bottomrule
+\end{tabular}
+\caption{Results on the Agent Initiative Benchmark. Cost is in USD per task, and $p$ / Holm $p$ are the exact sign-flip permutation $p$-value and its Holm-adjusted value for DIAL-Collab against each method on the same backbone, within a family of 12 comparisons. With eight tasks, the smallest attainable two-sided $p$ is 0.0078, above the Holm threshold of 0.0042. No run posted spam.}
+\label{tab:app_aib}
+\end{table*}
+
+\end{document}

@@ -1,0 +1,566 @@
+% Complete ACL-format manuscript compiled with official acl.sty
+% Switch [review] -> [final] or [preprint] for camera-ready / arXiv versions.
+\documentclass[11pt]{article}
+
+\usepackage[review]{acl}
+
+% Standard ACL typography and math/table/figure packages
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+
+% Clean float tuning for dense multi-figure / multi-table ACL layouts
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\dbltopfraction}{0.88}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.75}
+\renewcommand{\dblfloatpagefraction}{0.75}
+\setlength{\dbltextfloatsep}{11pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{11pt plus 2pt minus 2pt}
+
+% Compact math/text helpers
+\newcommand{\dial}{\textsc{DIAL-Collab}}
+\newcommand{\wtwos}{\textsc{When2Speak}}
+\newcommand{\pmhard}{\textsc{PageMantle-Hard}}
+\newcommand{\offeight}{\textsc{Official-8}}
+\newcommand{\sadv}{s_{\mathrm{adv}}}
+\newcommand{\sskep}{s_{\mathrm{skep}}}
+
+\title{When Should Proactive LLM Agents Stay Silent?\\Speak-Bias, Score Calibration, and the Limits of Multi-Role Deliberation}
+
+\author{Anonymous ACL Submission}
+
+\begin{document}
+\maketitle
+
+% ============================================================================
+% ABSTRACT
+% ============================================================================
+\begin{abstract}
+Proactive large language model (LLM) agents operating in multi-party chats and shared enterprise workspaces must decide not only \emph{what} to say, but \emph{whether} to speak at all.
+Direct prompting of instruction-tuned LLMs frequently exhibits severe, model-dependent \emph{speak-bias}---either interrupting over half of silent turns or remaining nearly mute---and multi-agent deliberation is widely assumed to resolve this failure mode.
+We introduce \dial{}, a structured three-stage participation framework combining (i)~\emph{decision-change triage} and balanced evidence-slate compression, (ii)~validation-calibrated \emph{adversarial margin gating} with four-tier de-escalation, and (iii)~pre-delivery response auditing with online skill evolution.
+Through a controlled empirical dissection across \wtwos{} ($N{=}2{,}000$ multi-party turns plus $N{=}100$ dual-judged utterance evaluations), six model backbones from five families, Deepnote's unscripted 11-service \offeight{} benchmark, and a 56-task multi-channel enterprise stress suite (\pmhard{}), we separate what genuinely drives proactive performance from where multi-role deliberation plateaus.
+First, replacing binary chat prompts with continuous scoring on compressed evidence slates ($41.6\%$ token reduction) and validation-set Platt/threshold calibration slashes Expected Calibration Error by $6\times$--$18\times$ and improves Macro-F1 across all six tested backbones ($+0.040$ to $+0.216$).
+Second, sequential \emph{Advocate$\to$Skeptic} cross-examination yields the highest AUPRC ($0.351$) and lowest false interruption rates ($2.4\%$--$3.3\%$) on \wtwos{}, but does not significantly improve Macro-F1 over a single calibrated \emph{Advocate} scorer on either \texttt{gpt-5.6-terra} ($+0.007$, $p{=}0.586$) or \texttt{gpt-5.4-mini} ($-0.026$, $p_{\mathrm{Holm}}{=}0.174$).
+Third, brevity-constrained execution prompts boost conciseness but trail unguided direct chat in overall dialogue quality ($p{\le}0.0004$), while Stage-3 pre-delivery auditing yields no statistically significant improvement in any setting.
+Finally, per-thread evidence isolation produces large, Holm-significant gains on \pmhard{} ($+2.72$ to $+4.77$ points, $p_{\mathrm{Holm}}{\le}0.0104$), yet exposes a substantial realism gap relative to \offeight{}, where single-role gating and base architecture dominate both cross-examination and online rule evolution.
+\end{abstract}
+
+% ============================================================================
+% 1. INTRODUCTION
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+Most deployed LLM agents remain strictly reactive, generating output only when explicitly invoked.
+In collaborative team environments---such as multi-party group chats~\citep{nama2026when2speak,yang2026proact} and shared enterprise workspaces spanning Slack, issue trackers, documentation, and databases~\citep{deepnote2026pagemantle}---an agent must continuously monitor ambient discussions and judge whether an unprompted intervention will add decision-relevant value or merely disrupt human workflow~\citep{horvitz1999principles,lu2025proactive}.
+
+This participation decision is highly asymmetric.
+In natural group conversations, roughly $87\%$ of turns warrant silence~\citep{nama2026when2speak}, and in enterprise channels, an unverified reply or noisy broadcast across unrelated threads incurs immediate human attention cost~\citep{deepnote2026pagemantle}.
+Yet off-the-shelf LLMs fine-tuned for single-user helpfulness display erratic \emph{speak-bias} when asked directly whether to intervene.
+On \wtwos{}, uncalibrated direct prompting causes \texttt{gpt-5.6-terra} to interrupt $51.3\%$ of silent turns (Expected Calibration Error $\mathrm{ECE}{=}0.441$), whereas \texttt{gpt-4o} stays completely silent ($\mathrm{FIR}{=}0.000$), failing on opposite extremes of the precision--recall spectrum.
+
+A natural architectural hypothesis---inspired by multi-agent debate~\citep{du2024debate,liang2024mad} and iterative self-refinement~\citep{madaan2023selfrefine,gou2024critic}---is that splitting participation judgment across specialized roles (\emph{Advocate} vs.\ \emph{Skeptic}) and auditing draft replies before delivery should jointly improve \emph{when to speak} and \emph{how to speak}.
+However, recent critiques of multi-agent debate~\citep{smit2024should} and self-correction~\citep{huang2024cannot} warn that extra LLM calls often conflate architectural complexity with simpler statistical factors such as score calibration, prompt framing, or input filtering.
+
+In this work, we construct a clean, modular proactive participation architecture---\dial{}---and use it as an experimental microscope to isolate the exact contribution of each mechanism under fair, matched-calibration controls:
+\begin{itemize}[leftmargin=*,itemsep=2pt,topsep=3pt]
+    \item \textbf{Modular framework and calibration protocol (\S\ref{sec:method}).}
+    We formalize a three-stage pipeline comprising Stage-1 decision-change triage into a cryptographically hashed \emph{Symmetric Shared Evidence Slate (SSES)}, Stage-2 calibrated adversarial margin gating with four-tier de-escalation (\texttt{SILENT}, \texttt{DM}, \texttt{THREAD}, \texttt{CHANNEL}), and Stage-3 pre-delivery auditing alongside Dual-Boundary Contextual Skill Evolution (DB-CSE). Crucially, we apply identical validation-set threshold and Platt calibration to \emph{every} baseline and ablation to prevent calibration asymmetry from masquerading as architectural gain.
+    \item \textbf{Dissecting conversational timing and utterance quality (\S\ref{sec:w2s}).}
+    Across $N{=}2{,}000$ \wtwos{} test turns and six model backbones from five families, we show that continuous scoring over compressed evidence slates ($41.6\%$ fewer input tokens) plus validation calibration accounts for the bulk of Macro-F1 and calibration gains. Sequential \emph{Advocate$\to$Skeptic} cross-examination maximizes AUPRC ($0.351$) and minimizes interruptions ($\mathrm{FIR}{=}0.024$--$0.033$), but yields no statistically significant Macro-F1 gain over a calibrated \emph{Advocate}-only scorer. Furthermore, blinded dual-judge evaluation on $N{=}100$ gold \texttt{SPEAK} turns uncovers a sharp conciseness--helpfulness trade-off in which brevity-focused execution prompts underperform unguided direct chat ($p{\le}0.0004$), while Stage-3 auditing has negligible effect.
+    \item \textbf{Diagnosing enterprise realism and online adaptation (\S\ref{sec:enterprise}).}
+    Evaluating across both Deepnote's official 11-service \offeight{} benchmark and a controlled 56-task multi-channel stress suite (\pmhard{}), we demonstrate that per-thread evidence isolation and structured gating deliver large, Holm-significant improvements on noisy multi-channel workloads ($+2.72$ to $+4.77$ points across all three GPT-5 tiers, $p_{\mathrm{Holm}}{\le}0.0104$), even against prompt-matched direct baselines. Yet our ablations also reveal clear negative results: on \pmhard{}, a simpler \emph{Skeptic-only} gate achieves the highest score ($8.438$ vs.\ $7.609$ for full deliberation), Stage-3 auditing never reaches significance, online DB-CSE does not improve over static initialization ($p{=}0.581$), and unscripted \offeight{} tasks remain substantially harder ($3.750$--$5.625$) with high per-task variance.
+\end{itemize}
+
+Together, our findings provide concrete, empirically grounded guidance for building proactive LLM agents: invest first in thread-level evidence isolation, continuous scoring, and validation-set calibration, and treat multi-round deliberation, pre-delivery auditing, and online rule rewriting as conditional tools whose cost must be justified against simpler single-role calibrated gates.
+
+% ============================================================================
+% 2. RELATED WORK
+% ============================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Proactive Participation and Mixed-Initiative Agents.}
+Mixed-initiative interface theory frames proactive intervention as an expected-utility trade-off between the value of assistance and the cost of interrupting human attention~\citep{horvitz1999principles}.
+Recent LLM work operationalizes this challenge across distinct regimes: \citet{lu2025proactive} train reactive-to-proactive reward models over desktop activity streams; \citet{nama2026when2speak} introduce \wtwos{} to benchmark binary turn-taking in multi-party conversations; \citet{yang2026proact} propose \textsc{ProACT} for breakdown-aware intervention in collaborative chats; and \citet{deepnote2026pagemantle} release the \textsc{PageMantle} Agent Initiative Benchmark to evaluate multi-service tool investigation, silence judgment, and channel selection in a simulated company.
+Our work bridges conversational turn-taking (\wtwos{}) and tool-augmented workplace agency (\textsc{PageMantle}) under a single unified gating formulation and rigorous statistical evaluation.
+
+\paragraph{Multi-Agent Deliberation, Critique, and Calibration.}
+Multi-agent debate~\citep{du2024debate,liang2024mad} and iterative self-critique~\citep{madaan2023selfrefine,gou2024critic,shinn2023reflexion} aim to curb single-pass reasoning errors via adversarial perspectives or verbal reflection.
+Yet systematic audits demonstrate that self-correction often fails without external feedback~\citep{huang2024cannot} and that multi-agent debate frequently underperforms matched-budget ensembling or single-agent baselines~\citep{smit2024should,wang2023selfconsistency}.
+Meanwhile, verbalized confidence from instruction-tuned LLMs is notoriously miscalibrated~\citep{tian2023just}, motivating post-hoc probability calibration such as Platt scaling~\citep{platt1999probabilistic,guo2017calibration}.
+Unlike prior proactive agent papers that compare uncalibrated binary prompts against complex pipelines, we calibrate all baselines on the same held-out validation split and ablate each collaborative role individually.
+
+\paragraph{LLM-as-a-Judge Evaluation and Length Bias.}
+Automated grading of open-ended agent responses commonly relies on LLM judges~\citep{zheng2023judging}, which are susceptible to self-preference and verbosity bias~\citep{dubois2024length}.
+To reduce family-specific bias, we employ a blinded cross-family dual judge (\texttt{gpt-5.4} paired with \texttt{DeepSeek-V4.1-Flash}) across all primary utterance and workplace evaluations, and explicitly track response word counts alongside conciseness and helpfulness sub-scores.
+
+% ============================================================================
+% 3. METHOD
+% ============================================================================
+\section{Method: The \dial{} Architecture}
+\label{sec:method}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig1_framework.pdf}
+    \caption{Overview of the \dial{} three-stage participation framework. \textbf{Stage 1} performs message-level decision-change triage, optional read-only reconnaissance in enterprise environments, and constructs a hash-verified Symmetric Shared Evidence Slate (SSES). \textbf{Stage 2} computes calibrated margin decisions from \emph{Advocate} and \emph{Skeptic} scorers and maps them onto a four-tier de-escalation ladder. \textbf{Stage 3} executes tool-grounded drafting, optional pre-delivery auditing, and online skill-card updates (DB-CSE).}
+    \label{fig:framework}
+\end{figure*}
+
+We formulate proactive participation as a sequential decision problem.
+At step $t$, an agent observes a message history $\mathcal{H}_t = \{m_1, \dots, m_t\}$ (optionally accompanied by multi-channel workspace context and read/write enterprise tools $\mathcal{T}$) and must choose an intervention tier $a_t \in \{\texttt{SILENT}, \texttt{DM}, \texttt{THREAD}, \texttt{CHANNEL}\}$ together with a response $r_t$ whenever $a_t \neq \texttt{SILENT}$.
+Figure~\ref{fig:framework} illustrates the full three-stage \dial{} pipeline, designed so every stage can be cleanly ablated.
+
+\subsection{Stage 1: Decision-Change Triage and Symmetric Evidence Slate}
+\label{sec:stage1}
+
+Unfiltered group chats and enterprise Slack snapshots contain substantial phatic chatter and already-resolved threads.
+Stage 1 runs a lightweight message-level triage model over the active conversation window to estimate, for each message $m_i$: (i)~the probability that $m_i$ alters the participation decision, $p_{\mathrm{dc}}(m_i) \in [0, 1]$, (ii)~whether it carries an explicit deferral or resolution signal (e.g., an assigned human owner), and (iii)~a distribution over eight enterprise skill categories (\textit{find, explain, analyze, check, diagnose, decide, coordinate, guard}) plus \textit{none}.
+
+\paragraph{Fast-Silence Short-Circuit and Balanced Pruning.}
+If the maximum decision-change score across the window falls below a conservative skip floor ($\theta_{\mathrm{skip}}{=}0.15$) and no turn exceeds $\theta_{\mathrm{need}}{=}0.25$, the system short-circuits directly to \texttt{SILENT}.
+Otherwise, Stage 1 constructs a compact \emph{Symmetric Shared Evidence Slate (SSES)}, $\mathcal{S}_t$, subject to a turn budget $K_{\mathrm{slate}}$ ($K_{\mathrm{slate}}{=}3$--$4$ in compact \wtwos{} chats; $K_{\mathrm{slate}}{=}6$ in multi-channel enterprise workspaces).
+To avoid asymmetric filtering bias, $\mathcal{S}_t$ pins the two most recent turns and retains high-$p_{\mathrm{dc}}$ messages covering \emph{both} intervention cues and deferral/closure cues.
+We compute recency-weighted skill priors across selected indices $i \in \mathcal{I}_t$:
+\begin{equation}
+\label{eq:skill_prior}
+\pi_t(k) = \frac{\sum_{i \in \mathcal{I}_t} \beta^{\,t - i}\, p_{\mathrm{dc}}(m_i)\, p(k \mid m_i)}{\sum_{i \in \mathcal{I}_t} \beta^{\,t - i}\, p_{\mathrm{dc}}(m_i) + \varepsilon},
+\end{equation}
+with decay $\beta{=}0.85$, and render $\mathcal{S}_t$ into a canonical text representation accompanied by a SHA-256 digest $h(\mathcal{S}_t)$.
+Every downstream Stage-2 role receives the identical digest-verified slate, enforcing an explicit \emph{evidence symmetry invariant}.
+In multi-channel enterprise environments (\offeight{} and \pmhard{}), Stage 1 additionally partitions the Slack snapshot by channel/thread so that distractor threads are scored independently, and optionally performs bounded read-only reconnaissance ($\le 3$ tool calls, $30\text{s}$ cap) on backing services when triage detects a potential cross-service verification need ($\theta_{\mathrm{recon}}{=}0.45$).
+
+\subsection{Stage 2: Calibrated Adversarial Margin Gating and Four-Tier De-escalation}
+\label{sec:stage2}
+
+Given $\mathcal{S}_t$, Stage 2 estimates the net utility of intervening via structured continuous scoring rather than a single binary yes/no prompt.
+In the full deliberative configuration (\dial{}), two role-specialized scorers operate sequentially on the exact same evidence slate $\mathcal{S}_t$:
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item \textbf{Advocate} outputs a continuous intervention-need score $\sadv \in [0,1]$, a structured evidence claim $c_{\mathrm{adv}}$, a recommended skill $\hat{k}$, and a minimum effective channel.
+    \item \textbf{Skeptic} inspects $(\mathcal{S}_t, \sadv, c_{\mathrm{adv}})$ (invoked when $\sadv \ge 0.35$) to stress-test whether human owners are already resolving the issue, evidence is insufficient, or interruption cost outweighs benefit, producing a disruption/restraint score $\sskep \in [0,1]$ and a maximum acceptable broadcast tier $c_{\max}$.
+\end{enumerate}
+
+\paragraph{Adversarial Margin and Four-Tier Ladder.}
+Let $\delta_k$ and $\gamma_k$ denote the margin offset and de-escalation bias of the routed skill card $k$ ($\delta_k{=}\gamma_k{=}0$ in static/conversational evaluation).
+Stage 2 computes a scalar differential margin and an epistemic disagreement index:
+\begin{equation}
+\label{eq:margin}
+\begin{aligned}
+\Delta_t &= \sadv - \lambda\,\sskep - \delta_k, \\
+U_t &= \min(\sadv, \sskep),
+\end{aligned}
+\end{equation}
+where $\lambda > 0$ weights interruption aversion.
+If $\sadv < \theta_{\mathrm{floor}}$ or $\Delta_t < \tau_{\mathrm{dm}}$, the agent selects \texttt{SILENT}.
+Otherwise, $\Delta_t$ maps onto three progressively louder tiers via ordered cutoffs $\tau_{\mathrm{dm}} < \tau_{\mathrm{thread}} < \tau_{\mathrm{channel}}$: \texttt{DM\_NUDGE} (tier~1), \texttt{THREAD\_BRIEF} (tier~2), and \texttt{CHANNEL\_INTERVENE} (tier~3).
+To prevent loud broadcasts under uncertainty, the raw tier $L_{\mathrm{raw}} \in \{1,2,3\}$ is dynamically de-escalated by one step each when (i)~epistemic tension is high ($U_t \ge \tau_{\mathrm{dis}}{=}0.55$ and $L_{\mathrm{raw}} \ge 2$), (ii)~Skeptic caps the channel below $L_{\mathrm{raw}}$ with $\sskep \ge 0.60$, or (iii)~online skill bias $\mathrm{round}(\gamma_k) > 0$, bounded below by tier~1 and capped by dual-role channel consensus.
+
+\paragraph{Diagnostic Gate Variants.}
+To isolate whether sequential cross-examination actually adds value over simpler alternatives on the identical evidence slate $\mathcal{S}_t$, we implement four exact Stage-2 ablations:
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item \textbf{\texttt{A4\_single\_combined}}: a single LLM call emitting both $\sadv$ and $\sskep$ jointly.
+    \item \textbf{\texttt{A4\_advocate\_only}}: Advocate alone, setting $\sskep{=}0$ and $\Delta_t{=}\sadv - 0.5 - \delta_k$.
+    \item \textbf{\texttt{A4\_skeptic\_only}}: Skeptic alone, mapping $\sadv{=}1-\sskep$ and $\Delta_t{=}(1-\sskep) - 0.5 - \delta_k$.
+    \item \textbf{\texttt{DIAL\_parallel}}: Advocate and Skeptic score $\mathcal{S}_t$ \emph{independently} in parallel without seeing each other's rationale, isolating sequential cross-examination from parallel role ensembling.
+\end{itemize}
+
+\paragraph{Uniform Validation-Set Calibration.}
+A central methodological pitfall in prior proactive-agent studies is comparing a tuned multi-stage pipeline against an uncalibrated binary prompt.
+On \wtwos{}, we fit post-hoc calibration strictly on a disjoint validation split ($N_{\mathrm{val}}{=}200$, $20$ \texttt{SPEAK} turns) for \emph{every} continuous scoring method (including \texttt{B1\_single\_llm}, \texttt{B2\_proact}, \texttt{B0\_direct\_sc3}, and all Stage-2 variants).
+Specifically, we select $(\lambda, \tau)$ via validation Macro-F1 grid search (applying a unified $\lambda$ grid for dual-score gates and scalar threshold $\tau$ for single-score gates), and fit 1D Platt scaling~\citep{platt1999probabilistic} $P(y{=}1 \mid \Delta_t) = \sigma(a \Delta_t + b)$ via regularized logistic regression on validation scores solely to evaluate probability calibration (ECE) without altering ranking (AUROC/AUPRC).
+Furthermore, sweeping $(\lambda, \tau)$ across stored test margins yields a zero-API-call FIR--MIR operating frontier (\S\ref{sec:w2s_pareto}).
+
+\subsection{Stage 3: Execution, Pre-Delivery Auditing, and Online Skill Evolution}
+\label{sec:stage3}
+
+When Stage 2 authorizes intervention ($a_t \neq \texttt{SILENT}$), an Executor drafts the response using either the conversation transcript (\wtwos{}) or iterative read/write tool calls across 11 enterprise services (\textsc{PageMantle}, capped at 7 tool calls and $180\text{s}$).
+In workplace settings, the Executor is guided by one of eight \emph{Dual-Boundary Skill Cards} specifying both positive verification steps and negative restraint boundaries, paired with general enterprise discipline rules (e.g., citing verified record IDs, distinguishing staging from production, and honoring privacy boundaries).
+To test whether prompt instructions rather than architecture explain enterprise gains, we also evaluate a \textbf{Prompt-Matched Direct} baseline (\texttt{B0\_prompt\_matched\_direct}) that equips the single-agent baseline with the identical discipline rules.
+
+\paragraph{Pre-Delivery Skeptic-Auditor.}
+Before final delivery, an optional Stage-3 Auditor inspects the candidate draft against evidence gathered in Stages~1--3 and either approves it, triggers at most one targeted revision, or vetoes delivery back to \texttt{SILENT}.
+We systematically ablate this stage (\texttt{DIAL\_Collab\_no\_stage3\_audit} / \texttt{Solo\_Executor}) across all four evaluation suites to test whether post-hoc critique improves quality.
+
+\paragraph{Dual-Boundary Contextual Skill Evolution (DB-CSE).}
+In streaming enterprise deployments (\pmhard{} online stream), DB-CSE updates each skill card's scalar parameters $(\delta_k, \gamma_k)$ and compact textual boundary rules from episodic feedback:
+\begin{align}
+\label{eq:dbcse}
+\delta_k &\leftarrow \mathrm{clip}\!\left(\delta_k + \eta_{\mathrm{fp}}\mathbb{I}_{\mathrm{FP}} - \eta_{\mathrm{fn}}\mathbb{I}_{\mathrm{FN}},\, -0.35,\, 0.35\right), \nonumber \\
+\gamma_k &\leftarrow \mathrm{clip}\!\left(\gamma_k + \eta_{\mathrm{sc}}\mathbb{I}_{\mathrm{overscope}},\, 0,\, 2.0\right),
+\end{align}
+with $\eta_{\mathrm{fp}}{=}0.04$, $\eta_{\mathrm{fn}}{=}0.06$, $\eta_{\mathrm{sc}}{=}0.25$, and multiplicative decay ($0.98$) on true positives.
+Candidate rule edits are held in an escrow gate and committed only if they preserve performance on buffered historical anchors.
+
+% ============================================================================
+% 4. EXPERIMENTAL SETUP
+% ============================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+We evaluate proactive timing, utterance quality, and multi-service workplace execution across three complementary benchmarks covering six model families and three GPT-5 capability tiers.
+
+\paragraph{Benchmarks and Splits.}
+\textbf{(1)~\wtwos{}}~\citep{nama2026when2speak} tests multi-party conversational turn-taking. Using conversation-level stratified sampling to prevent dialogue leakage, we construct a validation split ($N_{\mathrm{val}}{=}200$; $20$ \texttt{SPEAK}), a cross-family pilot split ($N{=}400$; $51$ \texttt{SPEAK}), and a main test split ($N{=}2{,}000$; $249$ \texttt{SPEAK}, $1{,}751$ \texttt{SILENT}, $12.45\%$ positive rate). For utterance quality, we sample $N{=}100$ stratified gold \texttt{SPEAK} turns.
+\textbf{(2)~Deepnote \offeight{}}~\citep{deepnote2026pagemantle} comprises all eight open-source enterprise tasks (\textit{Find, Explain, Analyze, Verify, Diagnose, Decide, Coordinate, Guard}; $7$ action tasks and $1$ silence trap, \texttt{task-03}) running on Deepnote's 11-service \textsc{PageMantle} sandbox (Slack, Linear, Notion, Stripe, HubSpot, Analytics, Warehouse SQL, Calendar, etc.), evaluated at fixed $\text{seed}{=}42$.
+\textbf{(3)~\pmhard{}} is a 56-task multi-channel enterprise stress suite built on the same 11-service runtime with zero entity/ID overlap between splits: $32$ held-out evaluation tasks ($22$ action, $10$ cross-service silence traps) and $24$ online streaming tasks ($3$ waves of $8$). Every task interleaves two resolved decoy threads in other Slack channels alongside the active thread and enforces Deepnote's strict zero-condition mistakes. Because \pmhard{} was constructed after diagnosing failure modes on \offeight{} and uses structured decoy patterns, we treat it explicitly as a \emph{controlled diagnostic stress test} rather than an independent real-world benchmark.
+
+\paragraph{Models and Unified Inference Protocol.}
+Our primary benchmark suite evaluates three GPT-5 tiers---\texttt{gpt-5.4-mini}, \texttt{gpt-5.4}, and \texttt{gpt-5.6-terra}---accessed via OpenAI-compatible endpoints with runtime model-ID verification.
+On \wtwos{}, we additionally evaluate a lightweight local triage classifier (\texttt{jev-latest}, calibrated as \texttt{B1 Single-Gate}) and conduct a cross-family generalization sweep spanning \texttt{gpt-4o}, \texttt{DeepSeek-V4.1-Flash}, and \texttt{GLM-5.3-flash} ($N{=}400$), supplemented by read-only legacy references from \texttt{gpt-4.1-mini} and \texttt{gpt-4.1} ($N{=}2{,}000$, strictly aligned by \texttt{sample\_id}).
+All uncached costs are computed deterministically from logged token usage and published per-token rates so cached replays never distort cost comparisons.
+
+\paragraph{Baselines.}
+On \wtwos{}, we compare against uncalibrated Direct Chat (\texttt{B0\_direct}), 3-sample Self-Consistency with validation calibration (\texttt{B0\_direct\_sc3}; \citealp{wang2023selfconsistency}), a calibrated single-call LLM gate (\texttt{B1\_single\_llm}), a calibrated breakdown-aware \textsc{ProACT} gate (\texttt{B2\_proact}; \citealp{yang2026proact}), and the four Stage-2 ablations (\S\ref{sec:stage2}).
+On \offeight{} and \pmhard{}, we compare against the official direct ReAct baseline (\texttt{B0\_official\_direct} / \texttt{B0\_direct\_hard}), \texttt{B0\_prompt\_matched\_direct}, a flat non-isolated \dial{} variant (\texttt{DIAL\_v1\_flat}), no-audit and no-skill-routing ablations, \texttt{A4\_skeptic\_only\_gate}, and verbal Reflexion~\citep{shinn2023reflexion} vs.\ DB-CSE on the 24-task online stream.
+
+\paragraph{Metrics, Blinded Dual Judge, and Statistical Testing.}
+On \wtwos{}, we report Macro-F1 (with 95\% bootstrap CIs), SPEAK F1, False Interruption Rate ($\mathrm{FIR}{=}\mathrm{FP}/(\mathrm{FP}{+}\mathrm{TN})$), Missed Intervention Rate ($\mathrm{MIR}{=}\mathrm{FN}/(\mathrm{FN}{+}\mathrm{TP})$), threshold-free AUROC and AUPRC, 10-bin ECE, prompt token reduction, and uncached USD per $1\text{k}$ turns.
+All utterance quality and workplace evaluations use a blinded cross-family dual judge (\texttt{gpt-5.4} + \texttt{DeepSeek-V4.1-Flash}, $T{=}0.0$, anonymized candidate hashes).
+Utterance quality grades Helpfulness, Conciseness, Appropriateness, and Overall Score (0--10).
+Enterprise tasks use Deepnote's 0--10 rubric with hard zero-condition enforcement, alongside Silence Accuracy, Action Recall, average writes, and zero-score episodes.
+Statistical significance uses paired bootstrap resampling ($5{,}000$ draws) on \wtwos{} and paired two-sided sign-flip permutation tests ($10{,}000$ draws; exact enumeration of all $2^8{=}256$ sign assignments on \offeight{}) on rubric scores, with \citet{holm1979simple} step-down correction applied within each hypothesis family ($\alpha{=}0.05$).
+
+% ============================================================================
+% 5. EXPERIMENTS AND ANALYSIS
+% ============================================================================
+\section{Experimental Results and Analysis}
+\label{sec:results}
+
+\subsection{Conversational Turn-Taking on \wtwos{}}
+\label{sec:w2s}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.8pt}
+\renewcommand{\arraystretch}{1.08}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccccccc@{}}
+\toprule
+\textbf{Backbone} & \textbf{Method} & \textbf{Macro-F1 [95\% CI]} $\uparrow$ & \textbf{SPK F1} $\uparrow$ & \textbf{FIR} $\downarrow$ & \textbf{MIR} $\downarrow$ & \textbf{AUROC} $\uparrow$ & \textbf{AUPRC} $\uparrow$ & \textbf{ECE} $\downarrow$ & \textbf{\$/1k} $\downarrow$ \\
+\midrule
+\texttt{jev-latest} & B1 Single-Gate (Cal.) & 0.580 [0.553, 0.607] & 0.287 & 0.154 & 0.651 & 0.649 & 0.243 & 0.024 & 0.50 \\
+\midrule
+\multirow{9}{*}{\texttt{gpt-5.4-mini}}
+ & B0 Direct (Uncal.) & 0.581 [0.555, 0.609] & 0.282 & 0.136 & 0.679 & 0.592 & 0.165 & 0.157 & \textbf{0.18} \\
+ & B0 Direct SC@3 (Cal.) & 0.591 [0.566, 0.620] & 0.295 & 0.125 & 0.675 & 0.621 & 0.200 & 0.021 & 0.53 \\
+ & B1 Single-LLM (Cal.) & 0.538 [0.513, 0.567] & 0.158 & 0.044 & 0.888 & 0.614 & 0.193 & 0.025 & 0.23 \\
+ & B2 ProACT (Cal.) & 0.536 [0.513, 0.561] & 0.225 & 0.192 & 0.703 & 0.583 & 0.164 & 0.025 & 0.36 \\
+ & A4 Single-Combined & 0.555 [0.527, 0.583] & 0.219 & 0.109 & 0.783 & 0.599 & 0.170 & 0.025 & 3.67 \\
+ & A4 Advocate-Only & \textbf{0.618} [0.587, 0.652] & 0.312 & 0.049 & 0.751 & 0.660 & 0.287 & 0.022 & 3.85 \\
+ & A4 Skeptic-Only & 0.576 [0.552, 0.603] & 0.296 & 0.187 & \textbf{0.598} & 0.661 & 0.208 & 0.020 & 3.80 \\
+ & DIAL-Parallel & 0.610 [0.582, 0.640] & \textbf{0.316} & 0.095 & 0.687 & \textbf{0.686} & \textbf{0.309} & \textbf{0.018} & 4.45 \\
+ & \dial{} (Seq.) & 0.592$^{\dagger}$ [0.561, 0.627] & 0.252 & \textbf{0.024} & 0.831 & 0.661 & 0.298 & 0.023 & 3.97 \\
+\midrule
+\multirow{6}{*}{\texttt{gpt-5.6-terra}}
+ & B0 Direct (Uncal.) & 0.447 [0.426, 0.467] & 0.259 & 0.513 & \textbf{0.313} & 0.587 & 0.149 & 0.441 & 1.40 \\
+ & B1 Single-LLM (Cal.) & 0.563 [0.537, 0.590] & 0.238 & 0.116 & 0.755 & 0.642 & 0.226 & 0.024 & \textbf{1.30} \\
+ & B2 ProACT (Cal.) & 0.563 [0.537, 0.588] & 0.259 & 0.160 & 0.683 & 0.629 & 0.191 & 0.027 & 2.02 \\
+ & A4 Single-Combined & 0.581 [0.553, 0.609] & 0.280 & 0.135 & 0.683 & 0.646 & 0.222 & 0.026 & 6.10 \\
+ & A4 Advocate-Only & 0.630 [0.601, 0.659] & \textbf{0.361} & 0.114 & 0.602 & \textbf{0.711} & 0.318 & 0.027 & 6.74 \\
+ & \dial{} (Seq.) & \textbf{0.637}$^{\ddagger}$ [0.605, 0.671] & 0.341 & \textbf{0.033} & 0.747 & \textbf{0.711} & \textbf{0.351} & \textbf{0.024} & 8.54 \\
+\bottomrule
+\end{tabular}}
+\caption{Primary \wtwos{} timing benchmark ($N{=}2{,}000$; $249$ \texttt{SPEAK} / $1{,}751$ \texttt{SILENT}). All non-B0 methods share identical validation calibration ($N_{\mathrm{val}}{=}200$). All SSES methods (A4/DIAL) reduce prompt tokens by $41.6\%$. Best value per backbone is bolded. $^{\dagger}$On \texttt{gpt-5.4-mini}, \dial{} significantly beats B1 ($p_{\mathrm{Holm}}{=}0.018$) and B2 ($p_{\mathrm{Holm}}{=}0.045$), but not B0, SC@3, or A4-Advocate ($p_{\mathrm{Holm}}{\ge}0.174$). $^{\ddagger}$On \texttt{gpt-5.6-terra}, \dial{} significantly beats B0, B1, B2, and A4-Single-Combined (all $p_{\mathrm{Holm}}{<}0.0001$), but not A4-Advocate-Only ($\Delta{=}{+}0.007$, $p{=}0.586$).}
+\label{tab:w2s_main}
+\end{table*}
+
+Table~\ref{tab:w2s_main} presents the primary \wtwos{} evaluation ($N{=}2{,}000$) across all 16 tested configurations.
+Three clear patterns emerge from comparing matched-calibration baselines against Stage-2 ablations.
+
+\paragraph{1. Calibration and Evidence Slates Drive the Core Timing Gain.}
+Uncalibrated direct prompting suffers severe speak-bias on \texttt{gpt-5.6-terra} ($\mathrm{FIR}{=}0.513$, $\mathrm{ECE}{=}0.441$, Macro-F1 $=0.447$).
+Simply replacing binary chat prompts with calibrated single-call scoring (\texttt{B1\_single\_llm} or \texttt{B2\_proact}) recovers $+0.116$ Macro-F1 ($0.563$) and slashes ECE by $18\times$ ($0.024$--$0.027$).
+Adding Stage-1 evidence-slate construction ($41.6\%$ prompt token compression) together with role-focused scoring (\texttt{A4\_advocate\_only}) yields a further substantial jump in both Macro-F1 ($0.563 \to 0.630$ on \texttt{terra}; $0.538 \to 0.618$ on \texttt{mini}) and threshold-free ranking quality ($\mathrm{AUROC}: 0.642 \to 0.711$; $\mathrm{AUPRC}: 0.226 \to 0.318$ on \texttt{terra}).
+By contrast, forcing a single call to emit both scores simultaneously (\texttt{A4\_single\_combined}) consistently trails dedicated \texttt{Advocate}-only scoring ($0.581$ vs.\ $0.630$ on \texttt{terra}; $0.555$ vs.\ $0.618$ on \texttt{mini}), confirming that conflating pro- and anti-intervention criteria in one prompt degrades score discrimination even on the identical evidence slate.
+
+\paragraph{2. Sequential Cross-Examination Reduces Interruptions but Plateaus on Macro-F1.}
+Relative to \texttt{A4\_advocate\_only}, adding sequential \emph{Advocate$\to$Skeptic} cross-examination (\dial{}) sharply suppresses false interruptions---cutting FIR from $0.114$ to $0.033$ on \texttt{gpt-5.6-terra} ($3.5\times$ fewer false interruptions) and from $0.049$ to $0.024$ on \texttt{gpt-5.4-mini}---and lifts top-end precision--recall area on \texttt{terra} ($\mathrm{AUPRC}: 0.318 \to 0.351$).
+However, this restraint trades off recall (MIR increases from $0.602$ to $0.747$ on \texttt{terra} and from $0.751$ to $0.831$ on \texttt{mini}).
+Consequently, sequential deliberation does \emph{not} statistically improve Macro-F1 over \texttt{A4\_advocate\_only} on \texttt{gpt-5.6-terra} ($0.637$ vs.\ $0.630$, $\Delta{=}{+}0.007$, $p{=}0.586$, $p_{\mathrm{Holm}}{=}1.0$) and slightly \emph{underperforms} it on \texttt{gpt-5.4-mini} ($0.592$ vs.\ $0.618$, $\Delta{=}{-}0.026$, raw $p{=}0.026$, $p_{\mathrm{Holm}}{=}0.174$).
+Notably, on \texttt{gpt-5.4-mini}, running Advocate and Skeptic \emph{in parallel without cross-examination} (\texttt{DIAL\_parallel}) achieves the highest discrimination across the entire mini suite ($\mathrm{AUROC}{=}0.686$, $\mathrm{AUPRC}{=}0.309$, $\mathrm{SPEAK\ F1}{=}0.316$, $\mathrm{ECE}{=}0.018$).
+Seeing the Advocate's rationale causes the smaller Skeptic model to over-veto borderline positive turns, whereas independent parallel scoring preserves signal diversity.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_w2s_pareto_cost.pdf}
+    \caption{\textbf{(a)} Continuous FIR--MIR operating frontier on \wtwos{} ($N{=}2{,}000$, \texttt{gpt-5.6-terra}), obtained by sweeping $(\lambda,\tau)$ with zero extra API calls. At matched interruption budgets ($\mathrm{FIR}{\approx}0.136$), \dial{} cuts missed interventions by $14.1$ percentage points over \texttt{B2\_proact} and \texttt{A4\_single\_combined}. \textbf{(b)} Precision--recall area (AUPRC) vs.\ uncached inference cost per $1\text{k}$ turns (log scale), highlighting the cost--accuracy frontier.}
+    \label{fig:pareto_cost}
+\end{figure*}
+
+\paragraph{3. Matched-FIR Operating Points and Cost--Efficiency Frontier.}
+\label{sec:w2s_pareto}
+Because \dial{} outputs a continuous differential margin $\Delta_t$, deployment teams need not accept a high MIR ($0.747$) when a higher interruption budget is acceptable.
+Figure~\ref{fig:pareto_cost}(a) and Table~\ref{tab:pareto_cross}(a) demonstrate zero-cost operating-point tuning on \texttt{gpt-5.6-terra}: setting $(\lambda{=}1.50, \tau{=}0.60)$ matches the interruption rate of \texttt{A4\_single\_combined} ($\mathrm{FIR}{=}0.136$ vs.\ $0.135$) while lowering MIR by $14.1$ percentage points ($0.542$ vs.\ $0.683$, Macro-F1 $=0.634$).
+At $(\lambda{=}1.50, \tau{=}0.05)$, \dial{} strictly dominates uncalibrated \texttt{B0\_direct} on both error rates simultaneously ($\mathrm{FIR}{=}0.448$ vs.\ $0.513$; $\mathrm{MIR}{=}0.265$ vs.\ $0.313$).
+Nevertheless, Figure~\ref{fig:pareto_cost}(b) exposes a clear cost trade-off: SSES triage plus Stage-2 scoring costs $\$3.85$--$\$4.45$/1k turns on \texttt{gpt-5.4-mini} and $\$6.74$--$\$8.54$/1k on \texttt{gpt-5.6-terra}, roughly $4\times$--$17\times$ above calibrated single-call baselines (\texttt{B0\_direct\_sc3} at $\$0.53$/1k; \texttt{jev-latest} at $\$0.50$/1k).
+Between the two top-performing \texttt{terra} gates, \texttt{A4\_advocate\_only} recovers $98.9\%$ of \dial{}'s Macro-F1 ($0.630$ vs.\ $0.637$) at $21\%$ lower inference cost ($\$6.74$ vs.\ $\$8.54$/1k).
+
+\subsection{Cross-Family and Cross-Generation Generalization}
+\label{sec:cross_family}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig3_cross_family.pdf}
+    \caption{Cross-family ($N{=}400$ pilot) and legacy cross-generation ($N{=}2{,}000$) evaluation on \wtwos{}. \textbf{(a)} Macro-F1 rises across all six models from five families (Holm-adjusted bootstrap $^{***}\,p{<}0.001$; \texttt{n.s.} $p_{\mathrm{Holm}}{=}0.275$). \textbf{(b)} Calibrated \dial{} corrects bidirectional speak-bias, clamping both severe over-speaking (\texttt{gpt-5.6-terra}, \texttt{gpt-4.1-mini}) and total silence (\texttt{gpt-4o}) into a controlled $1\%$--$9\%$ FIR band.}
+    \label{fig:cross_family}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.10}
+\begin{minipage}[t]{0.47\textwidth}
+\vspace{0pt}
+\centering
+\setlength{\tabcolsep}{3.0pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\multicolumn{5}{@{}l}{\textbf{(a) Matched-FIR Sweep (\texttt{gpt-5.6-terra}, $N{=}2{,}000$)}} \\
+\midrule
+Operating Point & FIR$\downarrow$ & MIR$\downarrow$ & F1$\uparrow$ & Takeaway \\
+\midrule
+Val-Cal.\ (def.) & 0.033 & 0.747 & \textbf{0.637} & Min-FIR \\
+$\lambda{=}1.50,\tau{=}0.60$ & 0.136 & 0.542 & 0.634 & $-14.1$pt vs.\ A4-SC \\
+$\lambda{=}1.25,\tau{=}0.60$ & 0.208 & 0.470 & 0.603 & Balanced recall \\
+$\lambda{=}1.50,\tau{=}0.05$ & 0.448 & 0.265 & 0.498 & Beats B0 (both) \\
+\bottomrule
+\end{tabular}}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.505\textwidth}
+\vspace{0pt}
+\centering
+\setlength{\tabcolsep}{3.0pt}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\multicolumn{5}{@{}l}{\textbf{(b) Cross-Family ($N{=}400$) \& Legacy Ref.$^*$ ($N{=}2{,}000$)}} \\
+\midrule
+Backbone & B0$\to$DIAL F1 & B0$\to$DIAL FIR & AUROC & $p_{\mathrm{Holm}}$ \\
+\midrule
+\texttt{gpt-5.6-terra} & 0.432$\to$0.648 & 0.542$\to$0.034 & 0.714 & $<0.0001$ \\
+\texttt{gpt-4o} & 0.486$\to$\textbf{0.679} & 0.000$\to$0.086 & 0.703 & $<0.0001$ \\
+\texttt{DeepSeek-V4.1-F} & 0.571$\to$0.637 & 0.258$\to$0.011 & 0.698 & 0.275 \\
+\texttt{GLM-5.3-flash} & 0.608$\to$0.648 & 0.169$\to$0.034 & 0.689 & 0.275 \\
+\texttt{gpt-4.1-mini}$^*$ & 0.400$\to$0.613 & 0.598$\to$0.045 & 0.686 & $<0.0001$ \\
+\texttt{gpt-4.1}$^*$ & 0.577$\to$0.646 & 0.071$\to$0.082 & \textbf{0.721} & $<0.0001$ \\
+\bottomrule
+\end{tabular}}
+\end{minipage}
+\caption{\textbf{(a)} Zero-cost FIR--MIR operating sweep on \wtwos{}. \textbf{(b)} Cross-family generalization across six models. On $N{=}400$, \texttt{gpt-5.6-terra} and \texttt{GLM-5.3-flash} happen to reach identical thresholded counts ($\mathrm{TP}{=}14, \mathrm{FP}{=}12, \mathrm{FN}{=}37, \mathrm{TN}{=}337$) despite distinct AUROC ($0.714$ vs.\ $0.689$). $^*$Read-only legacy runs strictly aligned by \texttt{sample\_id}.}
+\label{tab:pareto_cross}
+\end{table*}
+
+Figure~\ref{fig:cross_family} and Table~\ref{tab:pareto_cross}(b) test whether calibrated gating generalizes across model families and generations.
+Every backbone exhibits improved Macro-F1 ($0.613$--$0.679$) and consistent ranking discrimination ($\mathrm{AUROC}{=}0.686$--$0.721$).
+More importantly, Figure~\ref{fig:cross_family}(b) reveals that raw direct prompting suffers \emph{bidirectional} miscalibration across families: \texttt{gpt-5.6-terra} ($\mathrm{FIR}{=}0.542$), \texttt{gpt-4.1-mini} ($0.598$), and \texttt{DeepSeek-V4.1-Flash} ($0.258$) severely over-speak, whereas \texttt{gpt-4o} refuses to speak at all ($\mathrm{FIR}{=}0.000$).
+Calibrated \dial{} moves both extremes into a narrow $1.1\%$--$8.6\%$ FIR band, producing Holm-significant gains ($p_{\mathrm{Holm}}{<}0.0001$) whenever direct chat is strongly miscalibrated (\texttt{gpt-5.6-terra}, \texttt{gpt-4o}, \texttt{gpt-4.1-mini}, \texttt{gpt-4.1}), and smaller, non-significant gains on models whose direct chat is already better centered (\texttt{DeepSeek-V4.1-Flash} $+0.066$, \texttt{GLM-5.3-flash} $+0.040$, both $p_{\mathrm{Holm}}{=}0.275$ at $N{=}400$).
+
+\subsection{Utterance Quality and the Conciseness--Helpfulness Trade-Off}
+\label{sec:utterance}
+
+\begin{table}[t]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.7pt}
+\renewcommand{\arraystretch}{1.10}
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+\textbf{Model} & \textbf{Method} & \textbf{Overall} & \textbf{Help.} & \textbf{Conc.} & \textbf{Appr.} & \textbf{Wds} & \textbf{$p$} \\
+\midrule
+\multirow{3}{*}{\texttt{5.4-m}}
+ & B0 Direct & \textbf{8.239} & \textbf{8.182} & 8.137 & \textbf{8.739} & 69.1 & .0001 \\
+ & Solo Exec. & 6.329 & 5.484 & 9.086 & 7.690 & \textbf{31.4} & .859 \\
+ & DIAL Aud. & 6.343 & 5.530 & \textbf{9.136} & 7.753 & 31.8 & --- \\
+\midrule
+\multirow{3}{*}{\texttt{5.6-t}}
+ & B0 Direct & \textbf{8.610} & \textbf{8.776} & 8.137 & \textbf{8.762} & 68.7 & .0004 \\
+ & Solo Exec. & 7.917 & 7.514 & 8.908 & 8.559 & \textbf{38.4} & .083 \\
+ & DIAL Aud. & 7.998 & 7.604 & \textbf{8.979} & 8.620 & 38.9 & --- \\
+\bottomrule
+\end{tabular}
+\caption{Blinded dual-judge (\texttt{gpt-5.4} + \texttt{DeepSeek-V4.1-Flash}) utterance quality on $N{=}100$ gold \texttt{SPEAK} turns from \wtwos{} (\texttt{5.4-m}: \texttt{gpt-5.4-mini}; \texttt{5.6-t}: \texttt{gpt-5.6-terra}; 0--10 scale; paired permutation $p$ vs.\ \texttt{DIAL Audited}).}
+\label{tab:utterance}
+\end{table}
+
+Table~\ref{tab:utterance} reports a striking negative result on \emph{how to speak}.
+Evaluated strictly on $N{=}100$ gold \texttt{SPEAK} turns (conditioning out timing decisions), both \texttt{Solo\_Executor} and \texttt{DIAL\_Collab\_Audited} lose significantly to unguided \texttt{B0\_direct} in overall judge score ($6.343$ vs.\ $8.239$ on \texttt{gpt-5.4-mini}, $p{=}0.0001$; $7.998$ vs.\ $8.610$ on \texttt{gpt-5.6-terra}, $p{=}0.0004$).
+Inspecting the rubric breakdown explains why: our workplace-oriented execution prompt enforces strict brevity, cutting mean output length nearly in half ($69.1 \to 31.8$ words on \texttt{mini}; $68.7 \to 38.9$ words on \texttt{terra}).
+This succeeds on Conciseness ($+1.00$ on \texttt{mini}, $+0.84$ on \texttt{terra}), but significantly reduces Helpfulness ($-2.65$ on \texttt{mini}; $-1.17$ on \texttt{terra})---a gap amplified both by genuine omission of elaboration in open-ended dialogue and by known LLM-judge preference for fuller explanations~\citep{dubois2024length}.
+Critically, Stage-3 pre-delivery auditing (\texttt{DIAL Audited} vs.\ \texttt{Solo Executor}) adds only $+0.014$ on \texttt{mini} ($p{=}0.859$) and $+0.081$ on \texttt{terra} ($p{=}0.083$), showing that post-hoc auditing cannot recover content omitted by an overly terse generation prompt.
+Thus, timing gating and utterance generation should be decoupled: calibrated gating controls \emph{when} to speak, while response verbosity should match the conversational domain rather than inheriting strict workplace brevity caps.
+
+\subsection{Enterprise Workspaces: \offeight{} vs.\ \pmhard{}}
+\label{sec:enterprise}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.2pt}
+\renewcommand{\arraystretch}{1.06}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+\textbf{Backbone} & \textbf{Method} & \textbf{Overall} $\uparrow$ & \textbf{Sil.\ Acc.} $\uparrow$ & \textbf{Act.\ Rec.} $\uparrow$ & \textbf{Writes} & \textbf{Zeros} $\downarrow$ & \textbf{Cost (\$)} $\downarrow$ & \textbf{$p_{\mathrm{raw}}$ / $p_{\mathrm{Holm}}$} \\
+\midrule
+\multirow{5}{*}{\texttt{gpt-5.4-mini}}
+ & B0 Official Direct & 2.625 & \textbf{1.00} & 0.429 & 0.38 & 4 & \textbf{0.016} & 0.125 / 1.00 \\
+ & B0 Prompt-Matched & 3.250 & \textbf{1.00} & 0.714 & 0.62 & 4 & 0.022 & 0.594 / 1.00 \\
+ & DIAL v1 (Flat) & 1.875 & \textbf{1.00} & 0.429 & 0.38 & 6 & 0.021 & 0.063 / 0.75 \\
+ & DIAL w/o Stage-3 Audit & \textbf{4.000} & \textbf{1.00} & \textbf{0.857} & 0.75 & 4 & 0.029 & 0.938 / 1.00 \\
+ & \dial{} Full & 3.875 & \textbf{1.00} & \textbf{0.857} & 0.75 & \textbf{3} & 0.035 & --- \\
+\midrule
+\multirow{5}{*}{\texttt{gpt-5.4}}
+ & B0 Official Direct & \textbf{4.125} & 0.00 & \textbf{1.000} & 1.00 & \textbf{4} & 0.168 & 0.891 / 1.00 \\
+ & B0 Prompt-Matched & 2.062 & 0.00 & 0.714 & 0.75 & 6 & \textbf{0.128} & 0.367 / 1.00 \\
+ & DIAL v1 (Flat) & 2.562 & 0.00 & 0.857 & 0.88 & 5 & 0.218 & 0.531 / 1.00 \\
+ & DIAL w/o Stage-3 Audit & 3.812 & \textbf{1.00} & \textbf{1.000} & 0.88 & \textbf{4} & 0.249 & 1.000 / 1.00 \\
+ & \dial{} Full & 3.750 & \textbf{1.00} & 0.857 & 0.88 & 5 & 0.225 & --- \\
+\midrule
+\multirow{5}{*}{\texttt{gpt-5.6-terra}}
+ & B0 Official Direct & 3.375 & 0.00 & \textbf{1.000} & 1.00 & 6 & \textbf{0.128} & 0.188 / 1.00 \\
+ & B0 Prompt-Matched & 4.875 & 0.00 & \textbf{1.000} & 1.12 & \textbf{2} & 0.155 & 0.711 / 1.00 \\
+ & DIAL v1 (Flat) & 3.625 & \textbf{1.00} & 0.857 & 0.75 & 4 & 0.148 & 0.094 / 1.00 \\
+ & DIAL w/o Stage-3 Audit & 4.562 & \textbf{1.00} & \textbf{1.000} & 1.00 & 4 & 0.208 & 0.375 / 1.00 \\
+ & \dial{} Full & \textbf{5.625} & \textbf{1.00} & \textbf{1.000} & 1.00 & \textbf{2} & 0.245 & --- \\
+\midrule
+\multirow{2}{*}{\textit{Legacy Ref.}}
+ & \texttt{gpt-4.1-mini} (B0/PM) & 0.31 / 1.19 & 0.00 / 0.00 & 1.00 / 1.00 & --- & --- & --- & \textit{Read-only} \\
+ & \texttt{gpt-4.1} (B0/PM) & 0.00 / 1.44 & 0.00 / 0.00 & 0.29 / 0.43 & --- & --- & --- & \textit{Read-only} \\
+\bottomrule
+\end{tabular}}
+\caption{Deepnote \offeight{} evaluation ($N{=}8$, $7$ action + $1$ silence trap, $\text{seed}{=}42$, unified \texttt{gpt-5.4}+\texttt{DeepSeek-V4.1-Flash} dual judge; zero spam episodes across all runs). Exact sign-flip permutation $p$-values compare \dial{} Full vs.\ each baseline within the same backbone ($12$-way Holm family). Note that with $N{=}8$, the minimum achievable two-sided exact permutation $p$ is $2/2^8{=}0.0078 > 0.05/12{=}0.0042$, making \offeight{} fundamentally underpowered for multi-hypothesis testing.}
+\label{tab:official8}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig4_enterprise_realism.pdf}
+    \caption{\textbf{(a)} Enterprise scaling and the benchmark realism gap comparing \pmhard{} ($N{=}32$, bars; $^{**}\,p_{\mathrm{Holm}}{\le}0.0104$ vs.\ both direct baselines) against unscripted \offeight{} ($N{=}8$, dashed/dotted lines). \textbf{(b)} Full component ablation and online adaptation breakdown on \pmhard{} (\texttt{gpt-5.4}): per-thread isolation and structured gating explain the large jump over direct baselines, while \texttt{A4\_skeptic\_only\_gate} outperforms full sequential deliberation ($8.44$ vs.\ $7.61$) and online DB-CSE ($7.20$) does not improve over static \texttt{v0} ($7.61$).}
+    \label{fig:enterprise}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.0pt}
+\renewcommand{\arraystretch}{1.06}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+\textbf{Backbone} & \textbf{Method / Ablation} & \textbf{Overall} $\uparrow$ & \textbf{Sil.\ Acc.} $\uparrow$ & \textbf{Act.\ Rec.} $\uparrow$ & \textbf{Writes} & \textbf{Zeros} $\downarrow$ & \textbf{Cost (\$)} $\downarrow$ & \textbf{$p_{\mathrm{perm}}$ / $p_{\mathrm{Holm}}$} \\
+\midrule
+\multirow{4}{*}{\texttt{gpt-5.4-mini}}
+ & B0 Direct Hard & 2.578 & 0.70 & 0.136 & 0.19 & 24 & \textbf{0.002} & 0.0001 / \textbf{0.0013} \\
+ & B0 Prompt-Matched & 2.891 & 0.50 & 0.409 & 0.44 & 22 & 0.003 & 0.0001 / \textbf{0.0013} \\
+ & DIAL w/o Stage-3 Audit & 7.281 & 0.80 & \textbf{0.955} & 0.72 & 7 & 0.011 & 0.928 / 1.000 \\
+ & \dial{} Full & \textbf{7.344} & \textbf{0.90} & 0.864 & 0.62 & \textbf{5} & 0.012 & --- \\
+\midrule
+\multirow{8}{*}{\texttt{gpt-5.4}}
+ & B0 Direct Hard & 4.266 & 0.20 & 0.909 & 0.88 & 16 & \textbf{0.022} & 0.0002 / \textbf{0.0022} \\
+ & B0 Prompt-Matched & 4.891 & 0.30 & 0.909 & 0.84 & 12 & 0.026 & 0.0013 / \textbf{0.0104} \\
+ & A7 w/o Skill Routing & 6.969 & 0.60 & 0.955 & 0.81 & 8 & 0.065 & 0.381 / 1.000 \\
+ & DIAL w/o Stage-3 Audit & 7.328 & 0.60 & \textbf{1.000} & 0.91 & 7 & 0.061 & 0.550 / 1.000 \\
+ & \dial{} Full (Static v0) & 7.609 & 0.60 & \textbf{1.000} & 0.84 & 6 & 0.074 & --- \\
+ & A4 Skeptic-Only Gate & \textbf{8.438} & \textbf{1.00} & 0.955 & 0.72 & \textbf{4} & 0.054 & 0.308 / 1.000 \\
+ \cmidrule(lr){2-9}
+ & Reflexion [on Direct] & 4.859 & 0.50 & 0.864 & 0.75 & 14 & 0.032 & 0.0056 / \textbf{0.0392}$^{\ast}$ \\
+ & DB-CSE [on DIAL] (v2) & 7.203 & 0.50 & \textbf{1.000} & 0.91 & 6 & 0.070 & 0.581 / 1.000$^{\star}$ \\
+\midrule
+\multirow{4}{*}{\texttt{gpt-5.6-terra}}
+ & B0 Direct Hard & 4.516 & 0.10 & \textbf{1.000} & 0.97 & 15 & \textbf{0.025} & 0.0003 / \textbf{0.0027} \\
+ & B0 Prompt-Matched & 4.891 & 0.10 & \textbf{1.000} & 0.97 & 13 & 0.026 & 0.0002 / \textbf{0.0022} \\
+ & DIAL w/o Stage-3 Audit & 7.266 & 0.50 & \textbf{1.000} & 1.03 & 7 & 0.057 & 0.519 / 1.000 \\
+ & \dial{} Full & \textbf{7.641} & \textbf{0.60} & \textbf{1.000} & 1.00 & \textbf{6} & 0.065 & --- \\
+\midrule
+\multirow{2}{*}{\textit{Legacy Ref.}}
+ & \texttt{4.1-mini} (B0/PM/Full) & 1.00/1.14/4.55 & 0.1/0.1/1.0 & .77/.68/.68 & --- & --- & --- & \textit{Read-only} \\
+ & \texttt{4.1} (B0/Skep/Full) & 3.70/6.03/6.97 & 0.3/1.0/0.8 & .55/.77/1.0 & --- & --- & --- & \textit{Read-only} \\
+\bottomrule
+\end{tabular}}
+\caption{\pmhard{} ($N{=}32$; $22$ action + $10$ cross-service silence traps) main scaling results, component ablations, and 24-task online adaptation study (unified \texttt{gpt-5.4}+\texttt{DeepSeek-V4.1-Flash} dual judge). $p$-values compare \dial{} Full vs.\ each baseline ($13$-way Holm family), except $^{\ast}$DB-CSE vs.\ Reflexion and $^{\star}$DB-CSE vs.\ Static \dial{} Full (v0). Holm-significant $p$-values ($<0.05$) are bolded.}
+\label{tab:pmhard}
+\end{table*}
+
+Tables~\ref{tab:official8} and~\ref{tab:pmhard} together with Figure~\ref{fig:enterprise} evaluate \dial{} in the 11-service \textsc{PageMantle} runtime, revealing four critical findings.
+
+\paragraph{1. Multi-Channel Thread Isolation Drives Large Gains on \pmhard{}.}
+Across all three GPT-5 tiers on \pmhard{} ($N{=}32$), \dial{} Full outperforms both \texttt{B0\_direct\_hard} and \texttt{B0\_prompt\_matched\_direct} by $+2.72$ to $+4.77$ points on the 0--10 rubric, surviving 13-way Holm correction in every tier ($p_{\mathrm{Holm}}{=}0.0013$ on \texttt{mini}, $0.0022$/$0.0104$ on \texttt{5.4}, $0.0027$/$0.0022$ on \texttt{terra}).
+Crucially, matching the discipline prompt alone (\texttt{B0\_prompt\_matched\_direct}) adds at most $+0.31$ to $+0.63$ points over raw \texttt{B0}, whereas adding per-thread Stage-1 isolation and Stage-2 gating lifts scores from $2.89$--$4.89$ into the $7.34$--$7.64$ range while slashing zero-score episodes by half or more ($24 \to 5$ on \texttt{mini}; $16 \to 6$ on \texttt{5.4}; $15 \to 6$ on \texttt{terra}).
+Even on \texttt{gpt-5.4-mini}---whose direct baseline collapses to $13.6\%$ action recall---structured thread isolation raises action recall to $86.4\%$--$95.5\%$ at only $\$0.012$/episode.
+
+\paragraph{2. The Enterprise Realism Gap on Deepnote \offeight{}.}
+On the unscripted \offeight{} benchmark (Table~\ref{tab:official8}), absolute scores drop substantially across every system (Figure~\ref{fig:enterprise}a).
+\dial{} achieves perfect silence accuracy ($1.00$) across all three GPT-5 tiers (correctly staying silent on \texttt{task-03}, where both direct baselines on \texttt{gpt-5.4} and \texttt{gpt-5.6-terra} intervene unnecessarily), and attains the highest overall mean on \texttt{gpt-5.6-terra} ($5.625$ vs.\ $4.875$ for \texttt{B0\_PM} and $3.375$ for \texttt{B0}) as well as outperforming \texttt{DIAL\_v1\_flat} across every tier ($+1.19$ to $+2.00$).
+However, on \texttt{gpt-5.4}, raw \texttt{B0\_official\_direct} actually scores slightly higher than \dial{} Full ($4.125$ vs.\ $3.750$) due to task-level execution failures on \texttt{task-07} and \texttt{task-08}.
+Furthermore, \emph{none} of the 12 pairwise comparisons on \offeight{} survive Holm correction ($p_{\mathrm{Holm}}{=}0.75$--$1.00$): with $N{=}8$, even an 8-for-8 win yields a minimum exact two-sided permutation $p$ of $2/2^8{=}0.0078$, exceeding the Holm threshold $0.05/12{=}0.0042$.
+The stark gap between \pmhard{} ($7.34$--$7.64$) and \offeight{} ($3.75$--$5.63$) reflects two factors: (i)~\pmhard{}'s structured decoy threads specifically reward per-thread isolation, and (ii)~unscripted \offeight{} tasks demand deep multi-hop SQL/tool reasoning where gating alone cannot fix downstream execution errors.
+
+\paragraph{3. Component Ablations Expose Limits of Deliberation, Auditing, and Skill Routing.}
+The \texttt{gpt-5.4} ablation ladder in Table~\ref{tab:pmhard} and Figure~\ref{fig:enterprise}(b) cleanly separates effective components from redundant overhead:
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item \textbf{Single-Role Skeptic Gate Outperforms Full Deliberation.} Replacing sequential \emph{Advocate$\to$Skeptic} deliberation with \texttt{A4\_skeptic\_only\_gate} achieves the highest overall score on \pmhard{} ($8.438$ vs.\ $7.609$, $p_{\mathrm{perm}}{=}0.308$), reaching $100\%$ silence accuracy ($10/10$ traps avoided), $95.5\%$ action recall, only $4$ zero-score episodes, and $27\%$ lower cost ($\$0.054$ vs.\ $\$0.074$/episode). Echoing our \wtwos{} result where \texttt{A4\_advocate\_only} matched full deliberation, a single calibrated role aligned with the environment's primary error risk (silence traps in \pmhard{}; intervention recall in \wtwos{}) rivals or beats two-role sequential cross-examination.
+    \item \textbf{Stage-3 Pre-Delivery Auditing Shows No Significant Gain.} Removing Stage-3 auditing (\texttt{DIAL w/o Stage-3 Audit}) produces statistically indistinguishable performance across all three tiers on \pmhard{} ($+0.06$ to $+0.38$, all $p_{\mathrm{perm}}{\ge}0.519$) and on \offeight{} ($-0.13$ to $+1.06$, all $p_{\mathrm{perm}}{\ge}0.375$), consistent with the null audit effect on \wtwos{} utterance quality (\S\ref{sec:utterance}).
+    \item \textbf{Skill Routing Yields Modest, Non-Significant Lift.} Disabling the eight dual-boundary skill cards (\texttt{A7 w/o Skill Routing}) reduces \texttt{gpt-5.4} score by $-0.641$ ($6.969$ vs.\ $7.609$, $p_{\mathrm{perm}}{=}0.381$), indicating helpful inductive bias on specialized tool workflows but far smaller leverage than thread isolation itself.
+\end{itemize}
+
+\paragraph{4. Online Adaptation: Base Architecture Dominates Rule Evolution.}
+After processing the 24-task online stream on \texttt{gpt-5.4}, \texttt{DB-CSE} scores $7.203$ on held-out \pmhard{} versus $4.859$ for \texttt{Reflexion} ($p_{\mathrm{Holm}}{=}0.0392$).
+However, examining the controlled baseline comparison immediately clarifies the source of this gap: \texttt{Reflexion} runs atop \texttt{B0\_direct} ($4.266 \to 4.859$, $+0.593$), whereas \texttt{DB-CSE} runs atop \dial{} Static \texttt{v0} ($7.609 \to 7.203$, $-0.406$, $p_{\mathrm{perm}}{=}0.581$).
+Thus, the superiority of \texttt{DB-CSE} over \texttt{Reflexion} stems entirely from its stronger underlying \dial{} architecture rather than positive online transfer; on a 24-task stream, updating textual boundary rules and margin offsets slightly degrades silence accuracy ($0.60 \to 0.50$) rather than improving generalization.
+
+% ============================================================================
+% 6. CONCLUSION
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented \dial{}, a modular three-stage proactive participation framework, and conducted a controlled empirical dissection across conversational turn-taking (\wtwos{}, $N{=}2{,}000$), utterance quality ($N{=}100$), and multi-service enterprise workspaces (\offeight{} and \pmhard{}).
+Our results replace a tempting intuition---that layering multi-role debate, pre-delivery auditing, and online rule rewriting universally improves proactive agents---with a sharper, empirically grounded design hierarchy.
+First, \emph{continuous scoring with uniform validation calibration} eliminates bidirectional speak-bias across five model families, while \emph{thread-level evidence isolation} yields dramatic robustness gains in noisy multi-channel workspaces.
+Second, \emph{single-role calibrated gates} (\texttt{Advocate-only} on \wtwos{}; \texttt{Skeptic-only} on \pmhard{}) recover virtually all---or more---of the accuracy of sequential two-role cross-examination at $21\%$--$27\%$ lower cost, reserving sequential deliberation specifically for ultra-low-interruption regimes ($\mathrm{FIR}{\le}3.3\%$).
+Third, \emph{Stage-3 pre-delivery auditing}, \emph{overly terse dialogue execution prompts}, and \emph{short-horizon online skill rewriting} fail to deliver reliable gains.
+We hope these transparent positive and negative findings encourage fair matched-calibration evaluation and leaner, better-calibrated proactive agent architectures.
+
+% ============================================================================
+% MANDATORY ACL LIMITATIONS SECTION
+% ============================================================================
+\section*{Limitations}
+
+Several methodological constraints bound the scope of our conclusions.
+First, \pmhard{} ($N{=}32$ held-out, $24$ stream) was constructed after auditing failure patterns on Deepnote \offeight{}, and its decoy threads follow structured resolution conventions that naturally favor per-thread isolation; accordingly, large gains on \pmhard{} should not be extrapolated as guarantees on arbitrary real-world Slack deployments, as underscored by the lower scores on \offeight{}.
+Second, \offeight{} contains only $N{=}8$ tasks (and a single silence trap) evaluated at one seed ($\text{seed}{=}42$), preventing statistically powered hypothesis testing after multiplicity correction.
+Third, our cross-family sweep ($N{=}400$) and online adaptation comparison (\texttt{DB-CSE} atop \dial{} vs.\ \texttt{Reflexion} atop Direct) leave room for larger-scale multi-family validation and a base-matched online ablation running \texttt{Reflexion} atop \dial{}.
+Fourth, utterance quality and workplace scoring rely on automated cross-family LLM judges (\texttt{gpt-5.4} + \texttt{DeepSeek-V4.1-Flash}); although blinded and cross-family, automated judges retain residual verbosity sensitivity and do not substitute for live human user studies measuring perceived interruption annoyance.
+Finally, our primary GPT-5 evaluations reflect fixed API model snapshots at the time of experimentation and incur higher latency and token cost for multi-stage gating than lightweight single-pass classifiers.
+
+% ============================================================================
+% ETHICAL CONSIDERATIONS
+% ============================================================================
+\section*{Ethical Considerations}
+
+Proactive workplace agents observe sensitive multi-user communications and access internal tools such as billing, CRM, and customer-support databases.
+Poorly calibrated interventions risk both attention fatigue (spamming shared channels) and accidental disclosure of restricted personal data across public channels---an explicit failure mode tested by the \textit{Guard} tasks in \offeight{} and \pmhard{}.
+All experiments in this study operate strictly on public conversational datasets (\wtwos{}) and synthetic enterprise sandboxes (\textsc{PageMantle}) containing zero real customer or employee personally identifiable information.
+Any production deployment of proactive gating should enforce deterministic tool-level access controls and human-in-the-loop approval for sensitive write actions rather than relying solely on prompt-level auditing.
+
+% ============================================================================
+% REFERENCES
+% ============================================================================
+\bibliography{custom}
+
+\end{document}

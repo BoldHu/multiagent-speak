@@ -1,0 +1,31 @@
+现在你是 ACL / NLP 顶会论文写作与 LaTeX 排版专家。我的论文源文件是 paper/main.tex（ACL 官方 acl.sty 模板，\usepackage[review]{acl}，双栏）。请阅读我绘制的图片，把它插入论文。figures 文件夹下我同时提供了 PNG 和 PDF 两种格式（fig_case.pdf / fig_case.png），你都可以用，优先使用 PDF 矢量格式。实验部分（Section 4、5）和附录中的图片、表格一律不要动；Figure 1（fig:intro_compare）和 Figure 2（fig:framework）也不要动。
+
+现在请帮我插入 Figure 3（案例图）。这张图用一个示例工作区任务，从输入到输出走完 DIAL-Collab 的整条流程：
+① Input：#release-eng 频道中 Maya、Leo、Priya、Sam 讨论 v2.3 能否周五上线；Leo 声称 refund bug 已修复，Priya 表示怀疑，Sam 说自己已经在处理事故 INC-482，Maya 要求给出实际状态；另有两个已解决/闲聊的干扰讨论串。
+② Evidence Selection：Jev 给各消息打 p_rel 分，丢弃两个干扰讨论串；read-only lookup 查到 CI 记录 "staging run #1182 refund_flow failed"、工单 "INC-482 open, owner Sam"、部署记录 "payments migration done"；任务类型分布中 check 最高。
+③ Advocate–Skeptic Gating：Advocate 认为有截止时间的悬而未决决策 + Leo 的说法与 CI 记录矛盾，s_adv = 0.82，预测任务类型 check；Skeptic 指出 Sam 已经接手 INC-482，不应向整个频道广播，s_skep = 0.35；Δ_t = 0.82 − 1.0 × 0.35 − 0.04 = 0.43，落在 [τ_thread, τ_channel) = [0.25, 0.50)，因此 ℓ_t = Thread。
+④ Skill Routing & Response：路由到 "check" task guideline；Executor 第一版草稿给出超出证据的建议（取消发布），Auditor 要求 revise；第二版被 approve。
+Output：智能体在 thread 中回复 Maya，引用 #1182 和 INC-482 并 @Sam，建议等 Sam 更新后再做周五 go/no-go 决定；Direct 基线则在整个频道重复未经核实的"已修复"说法，并附上冗长的上线清单。
+⑤ Online guideline update：这次干预正确且范围合适，δ_check 从 0.04 向 0 收缩到 0.02，guideline 新增一条规则 "Check the latest CI run before agreeing that a bug is fixed."
+图中用颜色高亮把证据、角色理由和回复串起来：橙色 = 发言线索，蓝色 = 克制线索，青色 = 工具查询得到的证据。
+
+要求如下：
+1. 撰写图片引用的 LaTeX 代码，双栏通栏排版：
+   \begin{figure*}[t]
+     \centering
+     \includegraphics[width=\textwidth]{figures/fig_case.pdf}
+     \caption{...}
+     \label{fig:case}
+   \end{figure*}
+   把代码放在 \subsection{Deciding Whether and Where to Speak} 这一行之前（或该小节第一段之后），让它浮动到方法框架图之后那一页的顶部。
+2. 原文中没有旧的案例图，不需要删除旧代码。
+3. 正文引用沿用本文已有的写法 "Figure~\ref{fig:case}"（ACL 惯例，全文都用 "Figure~\ref{}"，不要写成 "Fig."）。
+4. 撰写图片标题：先用一句话总结整张图，并明确说明这是一个示例（"An illustrative CoWork-Speak-style workspace task …"），因为案例是我们为了展示而构造的，不能写成真实运行日志；然后自然地按流程介绍 Jev 如何丢弃干扰讨论串并查到证据、Advocate 与 Skeptic 各自的理由和分数如何得到 $\Delta_t = 0.43$ 与 Thread 层级、Auditor 如何拦下超出证据的草稿、在线更新如何调整 $\delta_{\mathrm{check}}$ 并新增规则；最后用半句话点出 Direct 对照（在整个频道重复未经核实的说法）以及颜色高亮的含义。不要写成 "Left: … Right: …"，也不要逐字复述图中文字。符号写法与正文一致：$s_{\mathrm{adv}}$、$s_{\mathrm{skep}}$、$\Delta_t$、$\ell_t$、$\delta_{\mathrm{check}}$；Thread、Channel 用正文字体；revise / approve 用小写普通词。整段标题控制在 90–120 个英文词。
+5. 在原文中引用两次：
+   - 在 \subsection{Deciding Whether and Where to Speak} 中（建议放在 "From margin to level" 段落，紧跟层级映射的说明之后）引用一次，指向案例中 margin 0.43 被映射到 Thread 的过程；
+   - 在 \subsection{Response Generation and Pre-Delivery Audit} 中（建议放在介绍 skill 或 Auditor 的句子里）引用一次，指向案例中 check guideline、Auditor revise 和在线更新。
+   用简单的表达就好，例如 "Figure~\ref{fig:case} traces one such decision"、"as in the example of Figure~\ref{fig:case}"，两处不要用同一种表达，要引导读者去看图，正文不要花太多篇幅解释图片，解释放在图片标题里。
+6. 不要大改，就改那几个地方。
+7. 图片放在页面顶部（[t]），一页只放一张图；ACL 模板默认每页顶部最多一个通栏浮动体，请确认 Figure 3 没有和 Figure 2 落在同一页，并且位置不要离引用处太远（最好在 Method 结束前后的那一页）。
+8. 引用图片的内容不要单独起一段话，放在已有的句子中，用一句话或者一个短语就好，不要太复杂，注意上下文逻辑连贯。
+9. 最后给出：(1) 新增的 figure* 代码块；(2) 修改前后对照的两处引用句子；(3) 编译后检查 Figure 3 的页码位置，若离引用处太远，给出调整建议。

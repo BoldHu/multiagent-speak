@@ -1,0 +1,33 @@
+现在你是 ACL / NLP 顶会论文写作与 LaTeX 排版专家。我的论文源文件是 paper/main.tex（ACL 官方 acl.sty 模板，\usepackage[review]{acl}，双栏）。请阅读我绘制的图片，替换论文中的方法框架图。figures 文件夹下我同时提供了 PNG 和 PDF 两种格式（fig_framework.pdf / fig_framework.png），你都可以用，优先使用 PDF 矢量格式。实验部分（Section 4、5）和附录中的图片、表格一律不要动；Introduction 中的对比图（fig:intro_compare）也不要动。
+
+当前情况：Section 3 Method 开头（\section{Method}\label{sec:method} 之后）有一个 figure* 环境，引用的是旧图 figures/fig_method.pdf，label 为 fig:framework，旧 caption 以 "Overview of DIAL-Collab. Jev scores each message, …" 开头。这是旧版 TikZ 草图，现在全部换成新图。
+
+现在请帮我更换 Figure 2（方法框架图）。这张图的作用是展示 DIAL-Collab 的完整逻辑和框架，图中用圆圈编号标出五步：
+① Message history ℋ_t：团队工作区中多人的消息历史；
+② Evidence Selection：Jev 对每条消息给出 p_rel(m_i)、p_need(m_i)、p(k | m_i)；E_t = 1 时直接 Silent（early silence exit）；否则构建同时包含发言线索和沉默线索的共享证据集 ℰ_t 和任务类型分布 π_t(k)；工作区中先按 thread 拆分并做 read-only lookup（灰色虚线）；
+③ Advocate–Skeptic Gating：Advocate 输出 s_adv、k̂、ℓ_adv，s_adv ≥ θ_adv 时 Skeptic 输出 s_skep、ℓ_skep；margin Δ_t = s_adv − λ s_skep − δ_k 与 role tension κ_t = min(s_adv, s_skep)；Δ_t 经阈值 τ_dm、τ_thread、τ_channel 映射到四级梯度 Silent / DM / Thread / Channel 得到 ℓ̃_t，再按 d_t 降级得到 ℓ_t；
+④ Executor 按任务类型 k 的 task guideline 写回复 r_t，Auditor approve / revise / veto，回复以层级 ℓ_t 发出；
+⑤ Online guideline update（Muted Rose 虚线）：按反馈更新 δ_k、γ_k 和 guideline 文本。
+中间的虚线区域标题为 "Decision-Informed Adversarial Ladder"，对应 DIAL 的全称。
+
+要求如下：
+1. 重写图片引用的 LaTeX 代码，双栏通栏排版：
+   \begin{figure*}[t]
+     \centering
+     \includegraphics[width=\textwidth]{figures/fig_framework.pdf}
+     \caption{...}
+     \label{fig:framework}
+   \end{figure*}
+   保留原来的 \label{fig:framework}，这样正文已有的引用不会断；代码位置保持在 \section{Method}\label{sec:method} 之后。
+2. 删除旧图 fig_method.pdf 的 \includegraphics 和旧 caption，不要残留注释掉的旧代码。
+3. 正文引用沿用本文已有的写法 "Figure~\ref{fig:framework}"（ACL 惯例，全文都用 "Figure~\ref{}"，不要写成 "Fig."）。图中虽然有 ①–⑤ 步骤编号，但标题和正文都不要引用这些编号，也不要新增任何宏包，导言区保持不变。
+4. 撰写图片标题：先用一句话总结整张图（DIAL-Collab 如何决定是否发言、在哪里发言以及如何回复），然后按流程顺序用模块名称自然地串起来介绍（例如 "Jev first …, the Advocate and the Skeptic then …, and the Executor …"），不要引用 ①–⑤ 编号，也不要写成 "Left: … Right: …"。要精炼，只解释最重要的部分：证据集 $\mathcal{E}_t$ 同时包含发言和沉默线索、两个角色读同一份证据、margin $\Delta_t$ 决定层级、降级只改变在哪里说不改变说不说、Auditor 发送前检查、虚线含义（灰色虚线只用于工作区，玫红色虚线为在线更新）。符号写法严格与正文一致：$s_{\mathrm{adv}}$、$s_{\mathrm{skep}}$、$\Delta_t$、$\kappa_t$、$\tilde{\ell}_t$、$d_t$、$\ell_t$、$\delta_k$、$\gamma_k$、$\mathcal{E}_t$；Silent、DM、Thread、Channel 用正文字体；approve / revise / veto 用小写普通词。标题中不要重复写完整公式（公式已经在图里和正文中）。整段标题控制在 90–120 个英文词。
+5. 重新撰写原文引用部分：
+   - 保留 Section 3 概述段中已有的引用（"DIAL-Collab (Decision-Informed Adversarial Ladder) makes this decision in three steps, shown in Figure~\ref{fig:framework}."），可以微调措辞；
+   - 在 \subsection{Deciding Whether and Where to Speak} 的 "From margin to level" 段落里引用一次图中的四级梯度；
+   - 在 \subsection{Response Generation and Pre-Delivery Audit} 的 "Online guideline update" 段落里引用一次图中的反馈回路。
+   用简单的表达就好，例如 "(the ladder in Figure~\ref{fig:framework})"、"the dashed loop in Figure~\ref{fig:framework}"，不要使用步骤编号，三处不要用同一种表达，要引导读者去看图，正文不要花太多篇幅解释图片，解释放在图片标题里。
+6. 不要大改，就改那几个地方。
+7. 图片放在页面顶部（[t]），一页只放一张图；检查它不要和 Figure 1（fig:intro_compare）或 Figure 3（fig:case）落在同一页。
+8. 引用图片的内容不要单独起一段话，放在已有的句子中，用一句话或者一个短语就好，不要太复杂，注意上下文逻辑连贯。
+9. 最后给出：(1) 新的 figure* 代码块；(2) 修改前后对照的三处引用句子；(3) 编译后检查 Figure 2 的位置和 caption 中的符号是否正常显示。

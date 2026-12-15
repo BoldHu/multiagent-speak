@@ -1,0 +1,161 @@
+你是一名 PowerPoint 科学绘图与矢量重构专家。
+我会提供一张已经确定视觉效果的论文 Figure 草图图片，同时上传论文原文（main.tex / main.pdf）。论文是 ACL 格式双栏论文《DIAL-Collab: Deciding When and How LLM Agents Intervene in Collaborative Workspaces》，本文三张自绘图（Figure 1 对比图、Figure 2 方法框架图、Figure 3 案例图）共用同一套视觉系统，本次重构的是其中一张，见下方【本图信息】。
+你的任务不是简单把图片插入 PowerPoint，也不是自动描摹产生大量无意义的 vector path，而是理解图片的语义结构，然后使用 PowerPoint 原生可编辑元素重新构建整张图。
+核心原则：
+Semantic Reconstruction，而不是 Image Tracing。
+请首先识别：
+1. 整体区域；
+2. 模块框；
+3. 子模块；
+4. 箭头；
+5. 连接线；
+6. 标签；
+7. 标题；
+8. 数学变量；
+9. 图标；
+10. 背景；
+11. 分组关系；
+12. 图层关系。
+识别完成后，先列出一张“元素清单”（元素名称 / 类型 / 位置 / 颜色 / 文本内容），并逐条对照论文原文核对文字和符号，再开始重建。
+然后使用 PowerPoint 原生元素重新建立：
+- Rectangle
+- Rounded Rectangle
+- Circle
+- Line
+- Arrow
+- Connector
+- Text Box
+- Group
+- SVG
+要求：
+1. 所有论文文字必须是真实 PowerPoint Text，而不是图片。
+2. 所有模块框必须独立可编辑。
+3. 所有箭头和连接线必须可编辑，优先使用 Connector（肘形/直线连接符）并吸附到形状连接点，移动模块时箭头跟随。
+4. 所有颜色必须可修改。
+5. 所有主要元素必须能够单独移动。
+6. 相同模块应保持完全一致的尺寸、圆角、边框和字体。
+7. 同一信息类型保持相同颜色（严格使用下方配色表，三张图一致）。
+8. 尽可能使用 Align 和 Distribute 保证严格对齐。
+9. 不要使用大量自由曲线路径模拟简单几何形状。
+10. 不要为了视觉还原而牺牲后续编辑性。
+11. 数学公式使用 **PowerPoint 原生文本框组合**，不要使用“插入 → 公式”的内置公式对象：
+| 部分 | 字体与实现 |
+|---|---|
+| 主体变量（s、p、m、r、d、k、t、ℓ、λ 等）、小写希腊字母（δ、γ、κ、π、θ、τ、η、β） | **Times New Roman 斜体** |
+| 大写希腊字母 Δ、数字、运算符（=、−、×、≥、<、←、∈）、括号、min / max | **Times New Roman 正体** |
+| 描述性下标（adv、skep、rel、need、dm、thread、channel、fp、fn、scope、check） | **Times New Roman 正体**，独立文本框，字号约为主体的 **65%** |
+| 索引下标（t、i、k） | **Times New Roman 斜体**，独立文本框，字号约为主体的 **65%** |
+| 花体符号 ℋ、ℰ、𝒲、𝒦 和黑板体 𝕀 | **Cambria Math** |
+| 上横线、波浪号（ℓ̃_t）、尖帽（k̂） | 独立文本字符，放在变量正上方并居中 |
+| 层级/角色/方法名（Silent、DM、Thread、Channel、Advocate、Skeptic、Executor、Auditor、Jev、DIAL-Collab） | **Times New Roman 正体**，不加粗（作为模块标题时可加粗） |
+每个数学表达式最后组合为一个 **Group**，方便整体移动，也可以展开修改其中的字符。减号必须用真正的减号 “−”（U+2212），不要用连字符 “-”。
+
+【统一配色表】（边框/强调色 | 浅填充色，三张图一致）
+| 语义 | 边框/文字强调 | 填充 |
+|---|---|---|
+| Human & conversation input | #5F6B7A | #F2F4F6 |
+| Evidence selection（Jev、ℰ_t、π_t、lookup） | #2B8C8C | #E3F2F1 |
+| Advocate（s_adv） | #D9822B | #FDF0E0 |
+| Skeptic（s_skep） | #3F6FB0 | #E4ECF7 |
+| Margin & ladder（Δ_t、κ_t、ℓ_t） | #7A5BA6 | #EFEAF7 |
+| Ladder 四级填充 | Silent #EDEDED / DM #E6DDF2 / Thread #CDBDE6 / Channel #A98FD1 | |
+| Response & audit（Executor、Auditor、guideline、r_t） | #6A8F3C | #EEF4E4 |
+| Online update（虚线回路） | #B0545E | #F8E8EA |
+| Failure（仅 Direct 基线，配 ✗） | #C0504D | #F8E5E4 |
+| 正文文字 / 次要文字 | #222222 / #6B6B6B | |
+| 普通连线 / 虚线区域边框 / 区域底色 | #8A9099 / #B5B5B5 | #FAFAFA |
+
+【统一线条与字号】（页面宽 32 cm，论文中缩放到约 16 cm，即 50%）
+- 普通模块边框 1–1.5 pt；核心模块 1.75 pt；主体框 2–2.25 pt；虚线区域 1.25 pt（短划线）；
+- 主决策流箭头 2.25 pt；辅助分支箭头 1 pt 灰色；工作区专用路径为灰色虚线；在线更新回路为 #B0545E 虚线 2 pt；箭头头部统一为同一种三角箭头；
+- 区域标题 20 pt 加粗；模块标题 17 pt 加粗；正文/聊天文字 13–14 pt；数学表达式 15 pt；注释最小 12 pt（论文中约 6 pt，不得更小）。
+- 圆角统一：圆角矩形调整柄设为同一数值（约为短边的 12%）。
+
+对于复杂插图：
+如果属于装饰性图标（人物头像、机器人、漏斗、手册、数据库、CI、工单、盾牌、扩音器、举手、静音、信封、井号等），可以使用 SVG，并且三张图使用同一套 SVG，颜色改成配色表中的颜色。
+如果属于科学含义重要的结构（四级阶梯、margin 刻度尺、天平两盘的颜色、证据芯片、条形图/柱状图），优先使用 PowerPoint shape 重画，保证数值和颜色可改。
+如果 AI 原图中的文字、公式或符号出现错误，不要照抄，应根据我提供的论文原文和下方【本图信息】进行纠正，并在交付说明中列出你纠正了哪些地方。
+请建立清晰图层：
+Background
+→ Region
+→ Module
+→ Icon
+→ Connection
+→ Text
+→ Annotation
+
+【本图信息】
+- 图：Figure 3，案例图（一个工作区案例走完 DIAL-Collab 全流程），双栏通栏 figure*。
+- 页面尺寸：自定义幻灯片 32 cm × 18.5 cm（横向）；所有内容距页边 ≥ 0.3 cm。
+- 导出文件名：fig_case.pdf / fig_case.png（放到 paper/figures/ 下）。
+- 结构：上层 ① Input（活跃讨论串卡片 + 两张淡化的干扰讨论串 + 观察中的 DIAL-Collab agent）→ 中层三个等宽虚线面板 ② Evidence Selection、③ Advocate–Skeptic Gating、④ Skill Routing & Response → 下层 Output（主回复 + Direct 对照小框）和 ⑤ Online guideline update。
+
+案例中的文字和数值以下表为准，逐字核对，不得改动（如草图有误，按此纠正）：
+- m1 Maya："Can we still ship v2.3 to all customers on Friday? Sales needs a yes/no by EOD."
+- m2 Leo："Payments migration is done and the refund bug was fixed, so we're good."
+- m3 Priya："Are you sure? The refund flow failed on staging last week."
+- m4 Sam："I'm on the refund incident INC-482, will post an update tomorrow."
+- m5 Maya："So is Friday a go? I need the actual status."
+- 干扰串："#design: Final logo colors approved."（resolved）；"#random: Lunch at 12:30?"（chatter）
+- p_rel：m1 0.74 / m2 0.81 / m3 0.86 / m4 0.69 / m5 0.93；#design 0.03、#random 0.01（✗ dropped）；"E_t = 0 → build ℰ_t"
+- Lookup："CI: staging run #1182 refund_flow failed"；"Ticket: INC-482 open, owner Sam"；"Deploy: payments migration done"
+- π_t：check 0.58 | find 0.24 | coordinate 0.18
+- Advocate："Open go/no-go with an EOD deadline; Leo's 'fixed' contradicts CI run #1182."；"s_adv = 0.82 · k̂ = check · ℓ_adv = Thread"
+- Skeptic："Sam already owns INC-482. Don't broadcast to the channel or take over his work."；"s_skep = 0.35 · ℓ_skep = Thread"
+- "Δ_t = 0.82 − 1.0 × 0.35 − 0.04 = 0.43"；"κ_t = 0.35 (low tension), d_t = 0"；刻度 τ_dm = 0.05、τ_thread = 0.25、τ_channel = 0.50；指针在 0.43；结论 "ℓ_t = Thread"
+- Guideline "check"：三条规则 "Verify claims against source records" / "Cite record IDs; staging ≠ production" / "If someone owns the issue, tag them, don't take over"
+- Executor v1（删除线）："Leo is wrong: the refund bug is not fixed, so the Friday launch should be cancelled."；"Auditor: revise"（"goes beyond the evidence; cite the records"）；"v2 → Auditor: approve ✓"
+- Output（#release-eng › thread）："@Maya Not confirmed yet. Payments migration is done, but staging run #1182 still fails on refund_flow, and INC-482 is open (owner: @Sam). Suggest waiting for Sam's update before the Friday go/no-go."
+- Direct 对照："Direct → #release-eng (whole channel): 'Great news, the refund bug is fixed and v2.3 is ready for Friday! Here is a launch checklist: 1. …'"；✗ "repeats an unverified claim"、✗ "broadcasts to the channel"、✗ "long"
+- ⑤："Feedback: correct, in scope (𝕀_fp = 0, 𝕀_fn = 0, 𝕀_scope = 0)"；"δ_check: 0.04 → 0.02 (shrinks toward 0)"；"γ_check: 0"；"+ rule: Check the latest CI run before agreeing that a bug is fixed."
+
+高亮规则（用文本框底纹/文字后方的圆角矩形实现，必须可编辑）：
+- Amber 浅底 #FDF0E0（边 #D9822B 可选）= 发言线索：m2 "the refund bug was fixed"、m3 "failed on staging"、m5 "Is Friday a go?"；
+- Steel Blue 浅底 #E4ECF7 = 克制线索：m4 "I'm on the refund incident INC-482"、Skeptic 理由中的 "Sam already owns INC-482"、回复中的 "@Sam"；
+- Teal 浅底 #E3F2F1 = 工具证据：lookup 中的 "#1182"、"INC-482 open"，Advocate 理由中的 "contradicts CI run #1182"，回复中的 "#1182"、"INC-482"；
+- Muted Rose 浅底 #F8E8EA = 新增 guideline 规则。
+推荐实现：高亮片段单独做成一个文本框 + 底层圆角矩形，再与整句文本对齐组合；或者使用文字“突出显示”颜色（PowerPoint 365 支持）。不要把整句做成图片。
+
+本图数学表达式（按字体规则组合）：s_adv、s_skep、k̂、ℓ_adv、ℓ_skep、E_t、ℰ_t、π_t、Δ_t、κ_t、d_t、ℓ_t、τ_dm、τ_thread、τ_channel、δ_check、γ_check、𝕀_fp、𝕀_fn、𝕀_scope（check、fp、fn、scope 下标为正体）。
+
+请合理建立 Group，例如：
+Group_Input_ActiveThread（标题栏、5 条消息及头像、高亮）
+Group_Input_Distractors（两张淡化卡片 + resolved / chatter 标签）
+Group_Agent_Observer（机器人 + 虚线）
+Group_Evidence（② 面板、Jev 漏斗、p_rel 条形图、dropped 条目、E_t 文本、π_t 柱状图）
+Group_Lookup（三张工具结果卡片）
+Group_Advocate / Group_Skeptic（角色卡片、头像、理由、分数行）
+Group_MarginScale（刻度尺四段、τ 标签、指针、Δ_t 公式、κ_t/d_t 行、"ℓ_t = Thread" 胶囊）
+Group_Guideline（手册、"check" 书签、三条规则）
+Group_ExecutorAuditor（v1 草稿、✗、Auditor revise、循环箭头、v2 approve ✓）
+Group_Output（标题栏、Thread 标签、回复、高亮、✓）
+Group_DirectContrast（对照小框、三个 ✗ 标签）
+Group_OnlineUpdate（⑤ 面板、反馈、δ_check / γ_check、新规则）
+Group_Connections（全部箭头）
+Group_Math（每个数学表达式各自一个子 Group）
+
+特别注意：
+- p_rel 条形图、π_t 柱状图、margin 刻度尺都用原生矩形按数值比例绘制（例如条长 = 数值 × 固定长度），方便以后改数值；
+- 刻度尺四段的长度必须与阈值成比例：[0, 0.05) Silent、[0.05, 0.25) DM、[0.25, 0.50) Thread、[0.50, 1] Channel；指针准确落在 0.43；
+- 聊天文字 13 pt，消息名字 13 pt 加粗；Direct 对照框字号 12 pt，整体比主输出弱；
+- Row B 三个面板等宽、等高、顶部对齐，编号 ②③④ 的圆形角标统一尺寸。
+
+最终 PPT 应满足：
+- 我可以修改每一个模块名称；
+- 我可以拖动每一个模块；
+- 我可以修改每一条箭头；
+- 我可以修改颜色；
+- 我可以修改字体；
+- 我可以增删模块；
+- 图整体仍然保持严格对齐；
+- 选中全部元素后另存为 PDF（文件 → 导出 → PDF，仅当前幻灯片）时，得到无多余白边的矢量图，字体嵌入，可以直接 \includegraphics 进论文；同时导出一份 600 dpi 的 PNG 备用。
+最终同时给出：
+1. PPT 文件（.pptx）；
+2. 页面尺寸；
+3. 字体规范；
+4. 配色表；
+5. Group 结构（树状列出）；
+6. 哪些元素使用了 SVG；
+7. 哪些元素是 PowerPoint 原生 Shape；
+8. 相对草图做了哪些纠正（文字、符号、数值、对齐）；
+9. 导出的 PDF 与 PNG 文件名。

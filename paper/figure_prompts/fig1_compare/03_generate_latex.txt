@@ -1,0 +1,27 @@
+现在你是 ACL / NLP 顶会论文写作与 LaTeX 排版专家。我的论文源文件是 paper/main.tex（ACL 官方 acl.sty 模板，\usepackage[review]{acl}，双栏）。请阅读我绘制的图片，把它插入论文。figures 文件夹下我同时提供了 PNG 和 PDF 两种格式（fig_intro_compare.pdf / fig_intro_compare.png），你都可以用，优先使用 PDF 矢量格式。实验部分（Section 4、5）和附录中的图片、表格一律不要动；Method 中的方法框架图会单独替换，本次也不要动。
+
+现在请帮我插入 Figure 1（Introduction 对比图）。这张图的作用是在第 2 页向读者对比两种做法：
+(a) Direct LLM gating：把完整聊天历史 ℋ_t 交给一个 LLM，一次提示里直接判断 "Speak? yes / no" 并生成回复。图中展示了它的问题：speak bias 依赖模型（GPT-5.6-terra 上 FIR 达 51.3%）、只做二元决策不控制受众范围、在长历史中跑题、回复冗长且未经检查（69.1 words）。对话示例中它在团队正常推进时插话，在真正出现日期冲突时又长篇大论、跑题。
+(b) DIAL-Collab：Jev 先选出共享证据集 ℰ_t，Advocate 与 Skeptic 给出对立分数 s_adv 和 s_skep，校准后的 margin Δ_t 决定是否发言以及发到 Silent / DM / Thread / Channel 中的哪一级，Executor 写短回复，Auditor 发送前检查。对话示例中它在正常推进时保持沉默，在日期冲突出现时在 thread 里给出一句引用记录（REL-231）的短回复。图中结论：跨模型 FIR 1.1%–8.6%、四级受众范围、证据集少用 41.6% 的输入 token、回复更短且经过审计（31.8 words）。
+三行分别是 Gating（流程）、Team Chat（同一段对话下的行为）、Outcome（结论）。
+
+要求如下：
+1. 撰写图片引用的 LaTeX 代码，双栏通栏排版：
+   \begin{figure*}[t]
+     \centering
+     \includegraphics[width=\textwidth]{figures/fig_intro_compare.pdf}
+     \caption{...}
+     \label{fig:intro_compare}
+   \end{figure*}
+   把这段代码放在 \section{Introduction}\label{sec:intro} 之后、第一段正文之前，这样 ACL 双栏模板会把它浮动到第 2 页顶部。
+2. 原文 Introduction 中没有旧图，不需要删除旧图代码；但如果插入后有与图内容重复、冗余的句子，可以顺手精简半句，不要大改。
+3. 正文引用沿用本文已有的写法 "Figure~\ref{fig:intro_compare}"（ACL 惯例，全文都用 "Figure~\ref{}"，不要写成 "Fig."）。子图写成 "Figure~\ref{fig:intro_compare}(a)" 和 "Figure~\ref{fig:intro_compare}(b)"。
+4. 撰写图片标题：先用一句话总结整张图（两种门控做法在同一段团队对话中的对比），然后自然地分别介绍 (a) 和 (b)，例如 "(a) A directly prompted LLM gate … (b) DIAL-Collab …"，不要写成 "Left: … Right: …"。标题要精炼，解释最重要的部分，帮助读者看懂图：说明 (a) 的核心问题（uncalibrated、binary、speak bias）和 (b) 的核心机制（evidence set ℰ_t、two opposing role scores、calibrated margin Δ_t、four audience levels、audited reply）。图中数字的来源可以用一句话说明（FIR 数字来自 When2Speak，51.3% 对应 GPT-5.6-terra，词数对应 GPT-5.4-mini），但不要堆砌。符号写法与正文一致：$\mathcal{H}_t$、$\mathcal{E}_t$、$s_{\mathrm{adv}}$、$s_{\mathrm{skep}}$、$\Delta_t$；层级名 Silent、DM、Thread、Channel 用正文字体。整段标题控制在 70–100 个英文词。
+5. 在原文中引用两次：
+   - 在 Introduction 第 3 段（以 "The simplest gate passes the chat history to an LLM and asks whether to speak." 开头的那一段）引用 Figure~\ref{fig:intro_compare}(a)；
+   - 在 Introduction 第 6 段（以 "We propose DIAL-Collab to address these problems." 开头的那一段）引用 Figure~\ref{fig:intro_compare}(b)。
+   用简单的表达就好，例如 "as illustrated in Figure~\ref{fig:intro_compare}(a)"、"(Figure~\ref{fig:intro_compare}(b))"，但两处不要用同一种表达，要引导读者去看图，正文不要花太多篇幅解释图片，解释放在图片标题里。
+6. 不要大改，只改上面这几个地方。
+7. 图片放在页面顶部（[t]），一页只放一张图；检查它不要和后面的方法框架图（fig:framework）挤在同一页。
+8. 引用图片的内容不要单独起一段话，放在已有的句子中，用一句话或者一个短语就好，不要太复杂，注意上下文逻辑连贯。
+9. 最后给出：(1) 新增的 figure* 代码块；(2) 修改前后对照的两处引用句子；(3) 编译后请确认 Figure 1 确实出现在第 2 页顶部，若没有，给出调整建议（例如移动 figure* 代码在源文件中的位置）。
